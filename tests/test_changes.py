@@ -108,6 +108,21 @@ async def test_service_staged_change_included(repo):
     assert [(c.status, c.path) for c in changes] == [("A", "staged.txt")]
 
 
+async def test_tab_activated_by_click_focuses_pane(repo):
+    """Activating a tab via its header (not the 1-4 keys) must still move focus
+    into the pane, or none of the panel key bindings are active until a click."""
+    make_dirty(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        # a header click sets TabbedContent.active without going through
+        # action_show_tab — only the TabActivated handler can move focus
+        app.query_one(TabbedContent).active = "tab-local-changes"
+        await pilot.pause(0.5)
+        table = app.query_one(ChangesListPanel).query_one(DataTable)
+        assert app.focused is table
+
+
 async def test_changes_tab_end_to_end(repo):
     make_dirty(repo)
     app = GroveApp(repo)

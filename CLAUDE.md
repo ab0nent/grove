@@ -44,7 +44,7 @@ Tests are headless: git-layer tests build throwaway repos via the `repo` fixture
 ## Textual gotchas (learned the hard way)
 
 - Never name a widget method `_render` — it overrides `Widget._render()` and breaks painting with a TypeError.
-- Setting `TabbedContent.active` programmatically gets reverted by `TabPane.Focused` if a widget in the old (now hidden) pane keeps focus — move focus into the target pane in the same action (see `GroveApp.action_show_tab`).
+- Setting `TabbedContent.active` programmatically gets reverted by `TabPane.Focused` if a widget in the old (now hidden) pane keeps focus — move focus into the target pane in the same action (see `GroveApp.action_show_tab`). Clicking a tab header bypasses that action and leaves focus on the tab bar, so no panel key bindings are active — `GroveApp.on_tabbed_content_tab_activated` therefore also calls `_focus_pane` on every activation.
 - Panel key bindings only fire when focus is inside that panel — never `focus()` another widget as a side effect of selection.
 - Modal screens must embed their own `Footer`; the app footer is covered while a modal is open, so keys become undiscoverable otherwise.
 - Overriding a private event handler (e.g. `_on_click`) does NOT replace the base class's: Textual dispatches the handler of every class in the MRO. To suppress the base behavior, call `event.prevent_default()` inside the override (see `FilesTable._on_click`).

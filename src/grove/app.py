@@ -229,6 +229,10 @@ class GroveApp(App):
         yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        # Clicking a tab header leaves focus on the tab bar, so no panel keys would
+        # be active until the user clicks into the pane — focus it on every
+        # activation, however it was triggered (click, key, or programmatic).
+        self._focus_pane(event.pane)
         if event.pane.id == "tab-local-changes":
             self.query_one(ChangesView).refresh_status()
         elif event.pane.id == "tab-stash":
@@ -250,14 +254,17 @@ class GroveApp(App):
         self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
     def action_show_tab(self, pane_id: str) -> None:
-        from textual.css.query import NoMatches
-        from textual.widgets import DataTable
-
         tabs = self.query_one(TabbedContent)
         tabs.active = pane_id
         # Move focus into the new pane immediately: if the old pane's (now hidden)
         # widget kept focus, Textual's focus reset would flip the active tab back.
-        pane = tabs.get_pane(pane_id)
+        # (The TabActivated handler focuses again later, which is a harmless no-op.)
+        self._focus_pane(tabs.get_pane(pane_id))
+
+    def _focus_pane(self, pane: TabPane) -> None:
+        from textual.css.query import NoMatches
+        from textual.widgets import DataTable
+
         try:
             pane.query(DataTable).first().focus()
         except NoMatches:
