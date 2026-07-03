@@ -10,7 +10,10 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.widgets import TabbedContent, TabPane
 
+from grove.ai import AIService
+from grove.config import GroveConfig
 from grove.git.service import GitError, GitService
+from grove.views.ai_view import AIView
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 from grove.views.stash_view import StashView
@@ -99,12 +102,36 @@ class GroveApp(App):
         height: 1fr;
         scrollbar-size-vertical: 1;
     }
+    #ai-form {
+        width: 72;
+        max-width: 100%;
+        height: auto;
+        margin: 1 2;
+        padding: 1 2;
+        border: round $primary 60%;
+        border-title-color: $text;
+    }
+    #ai-help {
+        color: $text-muted;
+        margin-bottom: 1;
+    }
+    #ai-form .ai-label {
+        margin-top: 1;
+        color: $text-muted;
+    }
+    #ai-form Input {
+        background: $boost;
+    }
+    #ai-status {
+        margin-top: 1;
+    }
     """
 
     BINDINGS = [
         ("1", "show_tab('tab-local-changes')", "Changes"),
         ("2", "show_tab('tab-log')", "Log"),
         ("3", "show_tab('tab-stash')", "Stash"),
+        ("4", "show_tab('tab-ai')", "AI"),
         ("q", "quit", "Quit"),
     ]
 
@@ -115,11 +142,18 @@ class GroveApp(App):
         self.sub_title = str(repo_path)
         self._repo_state: str | None = None
         self._worktree_state: str | None = None
+        # AI (Ollama) integration — opt-in, gated on a passing health check
+        self.config = GroveConfig.load()
+        self.ai = AIService(self.config)
+        self.ai_available = False
+        self.ai_health_detail = ""
 
     def on_mount(self) -> None:
         self.set_interval(self.POLL_INTERVAL, self._poll)
         # land on the Log tab with the commit graph focused
         self.action_show_tab("tab-log")
+        if self.config.ai_enabled:
+            self.refresh_ai_health()
 
     @work(exclusive=True, group="poll")
     async def _poll(self) -> None:
@@ -160,6 +194,8 @@ class GroveApp(App):
                 yield LogView(self.git)
             with TabPane("Stash", id="tab-stash"):
                 yield StashView(self.git)
+            with TabPane("AI", id="tab-ai"):
+                yield AIView()
         yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
@@ -167,16 +203,26 @@ class GroveApp(App):
             self.query_one(ChangesView).refresh_status()
         elif event.pane.id == "tab-stash":
             self.query_one(StashView).refresh_stashes()
+        elif event.pane.id == "tab-ai":
+            # re-check Ollama each time the tab is opened (no-op when disabled)
+            self.refresh_ai_health()
 
     def action_show_tab(self, pane_id: str) -> None:
+        from textual.css.query import NoMatches
         from textual.widgets import DataTable
 
         tabs = self.query_one(TabbedContent)
         tabs.active = pane_id
         # Move focus into the new pane immediately: if the old pane's (now hidden)
         # widget kept focus, Textual's focus reset would flip the active tab back.
-        table = tabs.get_pane(pane_id).query(DataTable).first()
-        table.focus()
+        pane = tabs.get_pane(pane_id)
+        try:
+            pane.query(DataTable).first().focus()
+        except NoMatches:
+            # panes without a DataTable (the AI tab) — focus the first form widget
+            for widget in pane.query("Checkbox, Input"):
+                widget.focus()
+                break
 
     def refresh_all(self) -> None:
         """Reload every pane at once (used after branch checkout; the regular
@@ -189,6 +235,40 @@ class GroveApp(App):
         graph.set_ref(graph._ref)
         self.query_one(ChangesView).refresh_status()
         self.query_one(StashView).refresh_stashes()
+
+    # ---- AI (Ollama) integration -------------------------------------------------
+
+    def apply_ai_config(self, config: GroveConfig) -> None:
+        """Persist a new AI config, rebuild the service, and re-run the health check.
+        Called by the AI tab when the user toggles the checkbox or edits a field."""
+        self.config = config
+        config.save()
+        self.ai = AIService(config)
+        self.ai_available = False
+        self.ai_health_detail = ""
+        self._render_ai_status()
+        if config.ai_enabled:
+            self.refresh_ai_health()
+
+    @work(exclusive=True, group="ai-health")
+    async def refresh_ai_health(self) -> None:
+        if not self.config.ai_enabled:
+            self.ai_available = False
+            self.ai_health_detail = ""
+            self._render_ai_status()
+            return
+        health = await self.ai.health_check()
+        self.ai_available = health.reachable and health.model_present
+        self.ai_health_detail = health.detail
+        self._render_ai_status()
+
+    def _render_ai_status(self) -> None:
+        from textual.css.query import NoMatches
+
+        try:
+            self.query_one(AIView).render_status()
+        except NoMatches:
+            pass
 
 
 def main() -> None:
