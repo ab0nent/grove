@@ -83,6 +83,34 @@ class GitService:
         output = await self._run(*args, ref, "--")
         return parse_log(output)
 
+    async def fingerprint(self) -> tuple[str, str]:
+        """Cheap change detectors: (repo state: HEAD+refs, worktree state: status).
+
+        Used by auto-refresh to decide whether anything needs reloading.
+        """
+        refs = await self._run(
+            "for-each-ref", f"--format={REFS_FORMAT}", "refs/heads", "refs/remotes", "refs/tags"
+        )
+        try:
+            head = await self._run("rev-parse", "HEAD")
+        except GitError:
+            head = ""  # repo without commits yet
+        status = await self._run("status", "--porcelain=v2", "-z", "--untracked-files=all")
+        return head + refs, status
+
+    async def file_history(self, path: str, *, limit: int = 500) -> list[Commit]:
+        output = await self._run(
+            "log",
+            "--follow",
+            "-z",
+            f"--format={LOG_FORMAT}",
+            f"--max-count={limit}",
+            "HEAD",
+            "--",
+            path,
+        )
+        return parse_log(output)
+
     async def status(self) -> list[WorkingChange]:
         output = await self._run("status", "--porcelain=v2", "-z", "--untracked-files=all")
         return parse_status(output)

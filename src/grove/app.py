@@ -6,16 +6,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+from textual import work
 from textual.app import App, ComposeResult
 from textual.widgets import Footer, TabbedContent, TabPane
 
-from grove.git.service import GitService
+from grove.git.service import GitError, GitService
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 
 
 class GroveApp(App):
     TITLE = "Grove"
+    POLL_INTERVAL = 3.0
 
     CSS = """
     BranchTreePanel {
@@ -90,6 +92,38 @@ class GroveApp(App):
         self.repo_path = repo_path
         self.git = GitService(repo_path)
         self.sub_title = str(repo_path)
+        self._repo_state: str | None = None
+        self._worktree_state: str | None = None
+
+    def on_mount(self) -> None:
+        self.set_interval(self.POLL_INTERVAL, self._poll)
+
+    @work(exclusive=True, group="poll")
+    async def _poll(self) -> None:
+        await self._poll_check()
+
+    async def _poll_check(self) -> None:
+        """Auto-refresh: reload only what a repo/worktree fingerprint says has changed."""
+        if len(self.screen_stack) > 1:
+            return  # don't reshuffle data underneath a modal
+        try:
+            repo_state, worktree_state = await self.git.fingerprint()
+        except GitError:
+            return
+        first_poll = self._repo_state is None
+        repo_changed = not first_poll and repo_state != self._repo_state
+        worktree_changed = not first_poll and worktree_state != self._worktree_state
+        self._repo_state = repo_state
+        self._worktree_state = worktree_state
+
+        from grove.widgets.branch_tree import BranchTreePanel
+        from grove.widgets.commit_graph import CommitGraphPanel
+
+        if repo_changed:
+            self.query_one(BranchTreePanel).load_refs(keep_expanded=True)
+            self.query_one(CommitGraphPanel).reload()
+        if worktree_changed:
+            self.query_one(ChangesView).refresh_status()
 
     def compose(self) -> ComposeResult:
         with TabbedContent(initial="tab-log"):

@@ -88,7 +88,11 @@ def render_subject_cell(commit: Commit, max_width: int) -> Text:
 
 
 class CommitGraphPanel(Vertical):
-    BINDINGS = [("slash", "focus_search", "Search")]
+    BINDINGS = [
+        ("slash", "focus_search", "Search"),
+        ("y", "copy_sha", "Copy hash"),
+        ("Y", "copy_subject", "Copy subject"),
+    ]
 
     class CommitSelected(Message):
         def __init__(self, commit: Commit) -> None:
@@ -104,6 +108,8 @@ class CommitGraphPanel(Vertical):
         self._filter = LogFilter()
         self._skip = 0
         self._exhausted = False
+        self._focus_on_load = True
+        self._restore_sha: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Text, hash, or author:name — Enter to filter", id="log-search")
@@ -120,6 +126,16 @@ class CommitGraphPanel(Vertical):
 
     def set_ref(self, ref: str) -> None:
         self._ref = ref
+        self._focus_on_load = True
+        self._restore_sha = None
+        self._reload()
+
+    def reload(self) -> None:
+        """Background reload (auto-refresh): keep cursor position and don't steal focus."""
+        self._focus_on_load = False
+        table = self.query_one(DataTable)
+        row = table.cursor_row
+        self._restore_sha = self._rows[row].commit.sha if 0 <= row < len(self._rows) else None
         self._reload()
 
     def _reload(self) -> None:
@@ -178,8 +194,18 @@ class CommitGraphPanel(Vertical):
                 key=commit.sha,
             )
         if first_batch and self._rows:
-            table.focus()
-            self.post_message(self.CommitSelected(self._rows[0].commit))
+            if self._focus_on_load:
+                table.focus()
+            restored = False
+            if self._restore_sha is not None:
+                try:
+                    table.move_cursor(row=table.get_row_index(self._restore_sha), animate=False)
+                    restored = True
+                except Exception:
+                    pass
+                self._restore_sha = None
+            if not restored:
+                self.post_message(self.CommitSelected(self._rows[0].commit))
 
     def _subject_width(self, new_rows: list[GraphRow]) -> int:
         """Fit Subject into the remaining table width so Author and Date stay visible."""
@@ -200,6 +226,22 @@ class CommitGraphPanel(Vertical):
 
     def action_focus_search(self) -> None:
         self.query_one("#log-search", Input).focus()
+
+    def _selected_commit(self) -> Commit | None:
+        row = self.query_one(DataTable).cursor_row
+        return self._rows[row].commit if 0 <= row < len(self._rows) else None
+
+    def action_copy_sha(self) -> None:
+        commit = self._selected_commit()
+        if commit is not None:
+            self.app.copy_to_clipboard(commit.sha)
+            self.notify(f"Copied {commit.short_sha}", timeout=2)
+
+    def action_copy_subject(self) -> None:
+        commit = self._selected_commit()
+        if commit is not None:
+            self.app.copy_to_clipboard(commit.subject)
+            self.notify("Copied subject", timeout=2)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()

@@ -19,10 +19,16 @@ uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
 Keys: `1`/`2` switch tabs (Local Changes / Log), arrows to navigate, `/` search,
+`h` file history, `y` copy (commit hash / branch name / file path, `Y` commit subject),
 `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; selecting a file in Commit Details opens that file's
 diff for the commit in a modal (`Esc` closes). In Local Changes, selecting a file
 shows its diff vs HEAD.
+
+Grove auto-refreshes: every few seconds it fingerprints HEAD, refs, and the working
+tree, and reloads only the panes whose data actually changed — cursor positions and
+expanded branch folders are preserved, so external commits show up without any
+interaction.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), or `author:name`. Enter applies the filter, Escape clears it.
@@ -44,7 +50,9 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 - M2 (done): search/filter by text, hash, author; "in N branches"
 - M3 (done): Local Changes tab — status list + unified diff viewer
 
+- Post-M3: per-file diff from Commit Details, auto-refresh, file history (`git log
+  --follow`), copy actions
+
 Grove stays a read-only viewer by design — no checkout, staging, or other mutating
 actions will be added. Possible future polish: side-by-side diff toggle, syntax
-highlighting in diffs, auto-refresh on repo changes, re-truncate on resize,
-CI status column.
+highlighting in diffs, re-truncate on resize, CI status column.

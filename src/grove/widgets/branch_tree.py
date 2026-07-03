@@ -28,6 +28,8 @@ def group_by_prefix(refs: list[Ref]) -> dict:
 
 
 class BranchTreePanel(Vertical):
+    BINDINGS = [("y", "copy_branch", "Copy name")]
+
     class BranchSelected(Message):
         def __init__(self, ref: str) -> None:
             self.ref = ref
@@ -49,16 +51,43 @@ class BranchTreePanel(Vertical):
         self.load_refs()
 
     @work(exclusive=True)
-    async def load_refs(self) -> None:
+    async def load_refs(self, keep_expanded: bool = False) -> None:
         try:
             self._refs = await self.git.refs()
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git refs")
             return
-        self._rebuild(self.query_one(Input).value)
+        self._rebuild(self.query_one(Input).value, keep_expanded=keep_expanded)
 
-    def _rebuild(self, needle: str) -> None:
+    def _expanded_paths(self) -> set[tuple[str, ...]]:
+        expanded: set[tuple[str, ...]] = set()
+
+        def walk(node, path: tuple[str, ...]) -> None:
+            for child in node.children:
+                child_path = (*path, str(child.label))
+                if child.allow_expand and child.is_expanded:
+                    expanded.add(child_path)
+                walk(child, child_path)
+
+        walk(self.query_one(Tree).root, ())
+        return expanded
+
+    def _restore_expanded(self, expanded: set[tuple[str, ...]]) -> None:
+        def walk(node, path: tuple[str, ...]) -> None:
+            for child in node.children:
+                child_path = (*path, str(child.label))
+                if child.allow_expand:
+                    if child_path in expanded:
+                        child.expand()
+                    else:
+                        child.collapse()
+                walk(child, child_path)
+
+        walk(self.query_one(Tree).root, ())
+
+    def _rebuild(self, needle: str, keep_expanded: bool = False) -> None:
         tree = self.query_one(Tree)
+        expanded = self._expanded_paths() if keep_expanded else None
         tree.clear()
         needle = needle.strip().lower()
         tree.root.add_leaf("HEAD (Current Branch)", data="HEAD")
@@ -70,6 +99,8 @@ class BranchTreePanel(Vertical):
             section = tree.root.add(label, expand=bool(needle) or kind == "local")
             self._add_group(section, group_by_prefix(refs), expand=bool(needle))
         tree.root.expand()
+        if expanded:
+            self._restore_expanded(expanded)
 
     def _add_group(self, node, group: dict, *, expand: bool) -> None:
         folders = sorted(k for k, v in group.items() if isinstance(v, dict))
@@ -88,3 +119,9 @@ class BranchTreePanel(Vertical):
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
         if event.node.data:
             self.post_message(self.BranchSelected(event.node.data))
+
+    def action_copy_branch(self) -> None:
+        node = self.query_one(Tree).cursor_node
+        if node is not None and node.data:
+            self.app.copy_to_clipboard(node.data)
+            self.notify(f"Copied {node.data}", timeout=2)

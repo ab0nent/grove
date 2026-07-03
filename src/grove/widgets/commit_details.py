@@ -13,6 +13,7 @@ from textual.widgets import Static, Tree
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.diff_screen import CommitDiffScreen
+from grove.widgets.history_screen import FileHistoryScreen
 
 STATUS_STYLES = {
     "A": "#98c379",
@@ -58,6 +59,8 @@ def count_files(node: dict) -> int:
 
 
 class CommitDetailsPanel(Vertical):
+    BINDINGS = [("h", "file_history", "History")]
+
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
@@ -81,6 +84,11 @@ class CommitDetailsPanel(Vertical):
         if isinstance(event.node.data, FileChange) and self._commit is not None:
             event.stop()
             self.app.push_screen(CommitDiffScreen(self.git, self._commit, event.node.data))
+
+    def action_file_history(self) -> None:
+        node = self.query_one("#files-tree", Tree).cursor_node
+        if node is not None and isinstance(node.data, FileChange):
+            self.app.push_screen(FileHistoryScreen(self.git, node.data.path))
 
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:
