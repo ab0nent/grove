@@ -6,6 +6,7 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from grove.git.diff import DiffLine, FileDiff, Run, hunk_segments, intraline_spans
+from grove.git.models import BlameLine
 
 ADD_FG = "#98c379"
 DEL_FG = "#e06c75"
@@ -15,14 +16,21 @@ ADD_EMPH = "on #2e5231"
 DEL_EMPH = "on #5c2b2e"
 HUNK_STYLE = "italic #56b6c2 on #1c2430"
 GUTTER_WIDTH = 12
+ANNOTATION_STYLE = "#6a7380"
+ANNOTATION_WIDTH = 28  # "dd.mm.yy author..... sha7 "
 
 Spans = list[tuple[int, int]]
 
 
 class DiffRenderer:
-    """Renders a parsed FileDiff into Rich Text lines, in unified or split layout."""
+    """Renders a parsed FileDiff into Rich Text lines, in unified or split layout.
 
-    def __init__(self, path: str) -> None:
+    When *blame* is given (new-file line number → BlameLine), every rendered row
+    is prefixed with a JetBrains-style annotation gutter.
+    """
+
+    def __init__(self, path: str, blame: dict[int, BlameLine] | None = None) -> None:
+        self._blame = blame
         self._syntax: Syntax | None = None
         try:
             lexer = Syntax.guess_lexer(path, code="")
@@ -59,7 +67,8 @@ class DiffRenderer:
     def _unified_line(self, line: DiffLine, spans: Spans) -> Text:
         old = f"{line.old:>5}" if line.old is not None else "     "
         new = f"{line.new:>5}" if line.new is not None else "     "
-        rendered = Text(f"{old} {new} ", style="dim")
+        rendered = self._annotation(line.new)
+        rendered.append(f"{old} {new} ", style="dim")
         code = self._code(line.text)
         if line.kind == "add":
             rendered.append("+ ", style=f"{ADD_FG} {ADD_BG}")
@@ -75,7 +84,8 @@ class DiffRenderer:
     # ----- side by side ----------------------------------------------------
 
     def split(self, diff: FileDiff, width: int) -> list[Text]:
-        column = max(24, (width - 3) // 2)
+        annotation_width = ANNOTATION_WIDTH if self._blame is not None else 0
+        column = max(24, (width - 3 - annotation_width) // 2)
         out: list[Text] = []
         for hunk in diff.hunks:
             out.append(Text(hunk.header, style=HUNK_STYLE))
@@ -100,7 +110,8 @@ class DiffRenderer:
         emphasis: dict[int, Spans],
         column: int,
     ) -> Text:
-        row = self._cell(left, "left", emphasis, column)
+        row = self._annotation(right.new if right is not None else None)
+        row.append_text(self._cell(left, "left", emphasis, column))
         row.append(" │ ", style="dim")
         row.append_text(self._cell(right, "right", emphasis, column))
         return row
@@ -129,6 +140,20 @@ class DiffRenderer:
         return cell
 
     # ----- helpers ---------------------------------------------------------
+
+    def _annotation(self, new_line_number: int | None) -> Text:
+        """Blame gutter cell for a row, blank-padded when there is nothing to show."""
+        if self._blame is None:
+            return Text()
+        info = self._blame.get(new_line_number) if new_line_number is not None else None
+        if info is None:
+            return Text(" " * ANNOTATION_WIDTH)
+        if info.is_uncommitted:
+            return Text(f"{'not committed yet':<{ANNOTATION_WIDTH - 1}} ", style="italic #d19a66")
+        cell = (
+            f"{info.authored_at:%d.%m.%y} {info.author[:10]:<10} {info.sha[:7]} "
+        )
+        return Text(cell, style=ANNOTATION_STYLE)
 
     def _emphasis(self, run: Run) -> dict[int, Spans]:
         """Intraline word-diff spans for index-paired del/add lines, keyed by id(line)."""

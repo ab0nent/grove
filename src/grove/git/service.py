@@ -11,15 +11,16 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from grove.git.blame import parse_blame
 from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
-from grove.git.models import Commit, FileChange, Ref, WorkingChange
+from grove.git.models import BlameLine, Commit, FileChange, Ref, WorkingChange
 from grove.git.refs import REFS_FORMAT, parse_refs
 from grove.git.status import parse_status
 
 
 # Grove's read-only contract: only inspection subcommands may run.
 READONLY_COMMANDS = frozenset(
-    {"log", "show", "diff", "diff-tree", "status", "for-each-ref", "branch", "rev-parse"}
+    {"log", "show", "diff", "diff-tree", "status", "for-each-ref", "branch", "rev-parse", "blame"}
 )
 
 
@@ -82,6 +83,14 @@ class GitService:
             args += [f"--author={author}", "--regexp-ignore-case"]
         output = await self._run(*args, ref, "--")
         return parse_log(output)
+
+    async def blame(self, path: str, rev: str | None = None) -> dict[int, BlameLine]:
+        """Per-line last-touching commit; *rev* = None blames the working tree copy."""
+        args = ["blame", "--line-porcelain"]
+        if rev:
+            args.append(rev)
+        args += ["--", path]
+        return parse_blame(await self._run(*args))
 
     async def fingerprint(self) -> tuple[str, str]:
         """Cheap change detectors: (repo state: HEAD+refs, worktree state: status).

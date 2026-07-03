@@ -20,7 +20,8 @@ uv run grove [path-to-repo]   # defaults to the current directory
 
 Keys: `1`/`2` switch tabs (Local Changes / Log), arrows to navigate, `/` search,
 `h` file history, `y` copy (commit hash / branch name / file path, `Y` commit subject),
-`s` toggle unified/side-by-side diff, `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
+`s` toggle unified/side-by-side diff, `a` toggle blame annotations (per-line date,
+author, and commit — JetBrains "Annotate"), `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; double-click (or `d`) on a file in Commit Details
 opens that file's diff for the commit in a modal — close it with `Esc`, `q`, or the
 `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
@@ -52,7 +53,7 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 
 - Post-M3: per-file diff from Commit Details, auto-refresh, file history (`git log
   --follow`), copy actions, syntax highlighting + intraline word-diff in diffs,
-  unified/side-by-side toggle
+  unified/side-by-side toggle, blame annotations toggle
 
 Grove stays a read-only viewer by design — no checkout, staging, or other mutating
 actions will be added. Possible future polish: re-truncate on resize, CI status column.

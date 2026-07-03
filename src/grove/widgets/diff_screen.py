@@ -10,7 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import RichLog, Static
 
 from grove.git.diff import FileDiff, parse_diff
-from grove.git.models import Commit, FileChange
+from grove.git.models import BlameLine, Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.diff_render import DiffRenderer
 
@@ -20,6 +20,7 @@ class CommitDiffScreen(ModalScreen[None]):
         ("escape", "dismiss", "Close"),
         ("q", "dismiss", "Close"),
         ("s", "toggle_layout", "Split/unified"),
+        ("a", "toggle_annotations", "Annotate"),
     ]
 
     DEFAULT_CSS = """
@@ -58,6 +59,8 @@ class CommitDiffScreen(ModalScreen[None]):
         self.change = change
         self.current_diff: FileDiff | None = None
         self.mode = "unified"
+        self.annotate = False
+        self._blame: dict[int, BlameLine] | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="diff-modal"):
@@ -72,13 +75,36 @@ class CommitDiffScreen(ModalScreen[None]):
         self._load()
 
     def _update_subtitle(self) -> None:
+        annotations = "on" if self.annotate else "off"
         self.query_one("#diff-modal", Vertical).border_subtitle = (
-            f"{self.mode} · s to toggle · Esc to close"
+            f"{self.mode} (s) · annotations {annotations} (a) · Esc to close"
         )
 
     def action_toggle_layout(self) -> None:
         self.mode = "split" if self.mode == "unified" else "unified"
         self._update_subtitle()
+        if self.current_diff is not None:
+            self._render_diff(self.current_diff)
+
+    def action_toggle_annotations(self) -> None:
+        self.annotate = not self.annotate
+        self._update_subtitle()
+        if self.current_diff is None:
+            return
+        if self.annotate and self._blame is None:
+            self._load_blame()
+        else:
+            self._render_diff(self.current_diff)
+
+    @work(exclusive=True, group="blame")
+    async def _load_blame(self) -> None:
+        try:
+            self._blame = await self.git.blame(self.change.path, rev=self.commit.sha)
+        except GitError as error:
+            self.annotate = False
+            self._update_subtitle()
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git blame")
+            return
         if self.current_diff is not None:
             self._render_diff(self.current_diff)
 
@@ -106,7 +132,8 @@ class CommitDiffScreen(ModalScreen[None]):
         if not diff.hunks:
             log.write(Text("No text changes in this commit", style="dim"))
             return
-        renderer = DiffRenderer(self.change.path)
+        blame = self._blame if self.annotate else None
+        renderer = DiffRenderer(self.change.path, blame=blame)
         width = log.size.width - 2 if log.size.width > 10 else 140
         for line in renderer.render(diff, self.mode, width):
             log.write(line)

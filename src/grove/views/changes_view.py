@@ -11,10 +11,16 @@ from grove.widgets.diff_view import DiffPanel
 
 
 class ChangesView(Horizontal):
-    BINDINGS = [("s", "toggle_layout", "Split/unified")]
+    BINDINGS = [
+        ("s", "toggle_layout", "Split/unified"),
+        ("a", "toggle_annotations", "Annotate"),
+    ]
 
     def action_toggle_layout(self) -> None:
         self.query_one(DiffPanel).action_toggle_layout()
+
+    def action_toggle_annotations(self) -> None:
+        self.query_one(DiffPanel).action_toggle_annotations()
 
     def __init__(self, git: GitService) -> None:
         super().__init__()

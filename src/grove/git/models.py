@@ -44,6 +44,17 @@ class FileChange:
 
 
 @dataclass(frozen=True, slots=True)
+class BlameLine:
+    sha: str
+    author: str
+    authored_at: datetime
+
+    @property
+    def is_uncommitted(self) -> bool:
+        return self.sha.startswith("0" * 8)
+
+
+@dataclass(frozen=True, slots=True)
 class WorkingChange:
     """An uncommitted change in the working tree (staged or not), relative to HEAD."""
 
