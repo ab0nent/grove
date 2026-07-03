@@ -61,6 +61,20 @@ with a clear message at startup if git is missing or the path is not a repositor
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
+## Build a standalone binary
+
+`grove.spec` builds a single self-contained executable with
+[PyInstaller](https://pyinstaller.org/) — no Python needed on the target
+machine, only git:
+
+```sh
+uv sync                        # installs pyinstaller (dev dependency)
+uv run pyinstaller grove.spec  # → dist/grove
+```
+
+The binary is platform-specific (build on the OS/arch you'll run it on) and
+self-extracts on launch, so startup takes a moment longer than `uv run grove`.
+
 The app opens on the Log tab. Keys: `1`/`2`/`3` switch tabs (Local Changes /
 Log / Stash — shown on the right side of the footer, next to the command palette key),
 arrows to navigate, `/` search, `h` file history,
