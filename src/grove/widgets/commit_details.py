@@ -22,6 +22,7 @@ STATUS_STYLES = {
     "R": "#56b6c2",
     "C": "#56b6c2",
     "T": "#61afef",
+    "?": "#d19a66",  # untracked-at-stash-time files in the Stash tab
 }
 
 

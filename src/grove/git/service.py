@@ -201,7 +201,21 @@ class GitService:
         output = await self._run(
             "diff", "--no-color", "-M", "-z", "--name-status", f"{entry.ref}^", entry.ref
         )
-        return parse_name_status(output)
+        files = parse_name_status(output) + await self._stash_untracked_files(entry)
+        return sorted(files, key=lambda change: change.path)
+
+    async def _stash_untracked_files(self, entry: StashEntry) -> list[FileChange]:
+        """Files untracked at stash time, recorded by ``stash push -u`` on a
+        third parent commit. Reported with status ``?`` like the working tree."""
+        try:
+            sha = (await self._run("rev-parse", f"{entry.ref}^3")).strip()
+        except GitError:
+            return []  # stash was made without untracked files
+        output = await self._run("diff-tree", "-r", "-z", "--name-status", "--root", sha)
+        return [
+            replace(change, status="?")
+            for change in parse_name_status(output, skip_sha=sha)
+        ]
 
     async def fingerprint(self) -> tuple[str, str]:
         """Cheap change detectors: (repo state: HEAD+refs, worktree state: status+stashes).

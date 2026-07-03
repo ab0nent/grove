@@ -96,9 +96,8 @@ async def test_stash_tab_space_selects_even_from_stash_list(repo):
         await pilot.press("3")
         await pilot.pause(0.5)
         files = app.query_one("#stash-files", DataTable)
-        # only a.txt: the files pane diffs stash^..stash, and untracked files
-        # live on the stash's third parent
-        assert await _wait_for(pilot, lambda: files.row_count == 1)
+        # a.txt (modified) plus new.txt (untracked, from the stash's ^3 parent)
+        assert await _wait_for(pilot, lambda: files.row_count == 2)
         assert app.focused.id == "stash-list"
 
         await pilot.press("space")
@@ -117,6 +116,46 @@ async def test_stash_tab_space_selects_even_from_stash_list(repo):
         assert len(await service.stashes()) == 1  # per-file restore keeps the stash
 
 
+async def test_stash_files_include_untracked(repo):
+    service = GitService(repo)
+    make_dirty(repo)
+    await service.stash_push()
+    stashes = await service.stashes()
+    files = await service.stash_files(stashes[0])
+    assert [(f.status, f.path) for f in files] == [("M", "a.txt"), ("?", "new.txt")]
+
+
+async def test_stash_files_without_untracked_parent(repo):
+    service = GitService(repo)
+    (repo / "a.txt").write_text("tracked only\n")
+    await service.stash_push()
+    stashes = await service.stashes()
+    files = await service.stash_files(stashes[0])
+    assert [(f.status, f.path) for f in files] == [("M", "a.txt")]
+
+
+async def test_untracked_stash_file_opens_diff(repo):
+    from grove.widgets.diff_screen import CommitDiffScreen
+
+    make_dirty(repo)
+    service = GitService(repo)
+    await service.stash_push()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("3")
+        await pilot.pause(0.5)
+        files = app.query_one("#stash-files", DataTable)
+        assert await _wait_for(pilot, lambda: files.row_count == 2)
+        files.focus()
+        await pilot.pause(0.2)
+        await pilot.press("down")  # new.txt (?) sorts after a.txt (M)
+        await pilot.press("d")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, CommitDiffScreen))
+        assert app.screen.change.path == "new.txt"
+        assert app.screen.commit.parents == ()  # ^3 is parentless → whole file added
+
+
 async def test_stash_files_click_vs_double_click_and_d(repo):
     """Single click on a stash file only moves the cursor; double click or `d`
     opens the diff modal."""
@@ -131,7 +170,7 @@ async def test_stash_files_click_vs_double_click_and_d(repo):
         await pilot.press("3")
         await pilot.pause(0.5)
         files = app.query_one("#stash-files", DataTable)
-        assert await _wait_for(pilot, lambda: files.row_count == 1)
+        assert await _wait_for(pilot, lambda: files.row_count == 2)
 
         await pilot.click(files, offset=(2, 0))
         await pilot.pause(0.3)

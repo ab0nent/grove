@@ -51,6 +51,9 @@ stash (keeping it) and `p` pops it (apply + drop); `space` marks files in the
 files pane (jumping focus there if needed) and `u` then restores just the marked
 files from the stash into the working tree (the stash entry is untouched, and
 files with uncommitted local changes are refused rather than overwritten).
+Files that were untracked when the stash was made are listed too, marked `?`
+(git stores them on a separate parent commit); their diff shows the whole file
+as added.
 
 Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane

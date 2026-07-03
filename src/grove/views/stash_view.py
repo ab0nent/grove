@@ -142,12 +142,28 @@ class StashView(Horizontal):
 
     def action_open_diff(self) -> None:
         index = self.query_one("#stash-files", FilesTable).cursor_row
-        if self._current is not None and 0 <= index < len(self._files):
-            self.app.push_screen(
-                RangeDiffScreen(
-                    self.git, f"{self._current.ref}^", self._current.ref, self._files[index]
-                )
-            )
+        if self._current is None or not (0 <= index < len(self._files)):
+            return
+        change = self._files[index]
+        if change.status == "?":
+            # untracked files live on the ^3 parent, not in the stash^..stash range
+            self._open_untracked_diff(self._current, change)
+            return
+        self.app.push_screen(
+            RangeDiffScreen(self.git, f"{self._current.ref}^", self._current.ref, change)
+        )
+
+    @work(exclusive=True, group="stash-untracked-diff")
+    async def _open_untracked_diff(self, entry: StashEntry, change: FileChange) -> None:
+        from grove.widgets.diff_screen import CommitDiffScreen
+
+        try:
+            commits = await self.git.log(f"{entry.ref}^3", limit=1)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
+            return
+        if commits:  # parentless commit → whole file rendered as added
+            self.app.push_screen(CommitDiffScreen(self.git, commits[0], change))
 
     def action_toggle_select(self) -> None:
         files = self.query_one("#stash-files", FilesTable)

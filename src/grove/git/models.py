@@ -65,7 +65,8 @@ class StashEntry:
 @dataclass(frozen=True, slots=True)
 class FileChange:
     status: str
-    """Single-letter git status: A, M, D, R, C, T."""
+    """Single-letter git status: A, M, D, R, C, T — plus ? for files that
+    were untracked when a stash was made (Stash tab only)."""
     path: str
     old_path: str | None = None
 
