@@ -28,6 +28,12 @@ from grove.widgets.footer import GroveFooter
 MODAL_CLOSE = "[@click=screen.dismiss]✕ close[/]"
 
 
+def modal_close() -> Static:
+    close = Static(MODAL_CLOSE, classes="modal-close")
+    close.tooltip = "Close (esc)"
+    return close
+
+
 def render_file(change: FileChange) -> Text:
     path = PurePosixPath(change.path)
     text = Text(path.name, style=STATUS_STYLES.get(change.status, ""))
@@ -41,8 +47,10 @@ def render_file(change: FileChange) -> Text:
 
 class CompareScreen(ModalScreen[None]):
     BINDINGS = [
-        Binding("f", "toggle_files_scope", "Commit/all files"),
-        Binding("escape", "dismiss", "Close"),
+        Binding("f", "toggle_files_scope", "Commit/all files",
+                tooltip="Toggle the files pane between the highlighted commit's files "
+                "and all files in the range"),
+        Binding("escape", "dismiss", "Close", tooltip="Close this screen"),
         Binding("q", "dismiss", "Close", show=False),
     ]
 
@@ -105,7 +113,7 @@ class CompareScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="compare-modal"):
-            yield Static(MODAL_CLOSE, classes="modal-close")
+            yield modal_close()
             with Horizontal():
                 yield DataTable(cursor_type="row", id="compare-commits")
                 with Vertical(id="files-side"):
@@ -219,8 +227,9 @@ class CompareScreen(ModalScreen[None]):
 
 class RangeDiffScreen(ModalScreen[None]):
     BINDINGS = [
-        Binding("s", "toggle_layout", "Split/unified"),
-        Binding("escape", "dismiss", "Close"),
+        Binding("s", "toggle_layout", "Split/unified",
+                tooltip="Switch the diff between unified and side-by-side layout"),
+        Binding("escape", "dismiss", "Close", tooltip="Close this screen"),
         Binding("q", "dismiss", "Close", show=False),
     ]
 
@@ -264,7 +273,7 @@ class RangeDiffScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="range-diff-modal"):
-            yield Static(MODAL_CLOSE, classes="modal-close")
+            yield modal_close()
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
             yield GroveFooter()
 

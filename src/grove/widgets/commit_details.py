@@ -7,6 +7,7 @@ import asyncio
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static, Tree
 
@@ -61,9 +62,12 @@ def count_files(node: dict) -> int:
 
 class CommitDetailsPanel(Vertical):
     BINDINGS = [
-        ("d", "open_diff", "Diff"),
-        ("h", "file_history", "History"),
-        ("g", "summarize", "Summarize"),
+        Binding("d", "open_diff", "Diff",
+                tooltip="Open the selected file's diff in a modal"),
+        Binding("h", "file_history", "History",
+                tooltip="Show the selected file's commit history"),
+        Binding("g", "summarize", "Summarize",
+                tooltip="Summarize this commit with AI"),
     ]
 
     def __init__(self, git: GitService) -> None:

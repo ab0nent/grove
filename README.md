@@ -92,8 +92,9 @@ The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
 The app opens on the Log tab. Keys: `1`/`2`/`3`/`4` switch tabs (Local Changes /
-Log / Stash / AI — shown on the right side of the footer, next to the command palette key),
-arrows to navigate, `/` search, `h` file history,
+Log / Stash / AI — shown on the right side of the footer, next to the command palette
+key — every control, footer keys and buttons and inputs alike, shows a hover
+tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the

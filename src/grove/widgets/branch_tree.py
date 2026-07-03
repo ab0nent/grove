@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
@@ -33,16 +34,26 @@ def group_by_prefix(refs: list[Ref]) -> dict:
 
 class BranchTreePanel(Vertical):
     BINDINGS = [
-        ("c", "compare", "Compare with HEAD"),
-        ("o", "checkout", "Checkout"),
-        ("n", "new_branch", "New branch"),
-        ("m", "rename_branch", "Rename"),
-        ("d", "delete_branch", "Delete"),
-        ("r", "rebase", "Rebase onto"),
-        ("g", "merge", "Merge"),
-        ("u", "update", "Pull"),
-        ("p", "push", "Push"),
-        ("f", "fetch", "Fetch/prune"),
+        Binding("c", "compare", "Compare with HEAD",
+                tooltip="Compare the selected ref with the current branch"),
+        Binding("o", "checkout", "Checkout",
+                tooltip="Check out the selected local branch (git switch)"),
+        Binding("n", "new_branch", "New branch",
+                tooltip="Create a branch from the selected ref (or HEAD) and check it out"),
+        Binding("m", "rename_branch", "Rename",
+                tooltip="Rename the selected local branch"),
+        Binding("d", "delete_branch", "Delete",
+                tooltip="Delete the selected local branch (asks to confirm)"),
+        Binding("r", "rebase", "Rebase onto",
+                tooltip="Rebase the current branch's unpushed commits onto the selected branch"),
+        Binding("g", "merge", "Merge",
+                tooltip="Merge the selected branch into the current branch"),
+        Binding("u", "update", "Pull",
+                tooltip="Pull the current branch from its upstream (always a merge, never a rebase)"),
+        Binding("p", "push", "Push",
+                tooltip="Push the current branch to its upstream — plain push, never forced"),
+        Binding("f", "fetch", "Fetch/prune",
+                tooltip="Fetch from the remote and prune stale remote-tracking branches"),
     ]
 
     class BranchSelected(Message):
@@ -56,7 +67,10 @@ class BranchTreePanel(Vertical):
         self._refs: list[Ref] = []
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="Filter branches…", id="branch-filter")
+        yield Input(
+            placeholder="Filter branches…", id="branch-filter",
+            tooltip="Filter branches and tags by name — esc clears",
+        )
         tree: Tree = Tree("Refs", id="branch-tree")
         tree.show_root = False
         yield tree

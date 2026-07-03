@@ -19,9 +19,12 @@ class CommitPanel(Vertical):
 
     BINDINGS = [
         # priority: a focused TextArea would otherwise swallow the chords
-        Binding("ctrl+s", "commit", "Commit", priority=True),
-        Binding("ctrl+g", "generate", "Generate", priority=True),
-        Binding("escape", "leave", "Back to files", priority=True),
+        Binding("ctrl+s", "commit", "Commit", priority=True,
+                tooltip="Commit the marked files with this message"),
+        Binding("ctrl+g", "generate", "Generate", priority=True,
+                tooltip="Draft a commit message with AI from the marked files' diff"),
+        Binding("escape", "leave", "Back to files", priority=True,
+                tooltip="Return focus to the file list"),
     ]
 
     DEFAULT_CSS = """
@@ -59,8 +62,14 @@ class CommitPanel(Vertical):
     def compose(self) -> ComposeResult:
         yield TextArea(placeholder="Commit Message", id="commit-message")
         with Horizontal(id="commit-buttons"):
-            yield Button("Commit", id="commit-button", compact=True)
-            yield Button("Commit and Push…", id="commit-push-button", compact=True)
+            yield Button(
+                "Commit", id="commit-button", compact=True,
+                tooltip="Commit the marked files (ctrl+s)",
+            )
+            yield Button(
+                "Commit and Push", id="commit-push-button", compact=True,
+                tooltip="Commit the marked files, then push the current branch",
+            )
             yield Button(
                 "Generate", id="commit-generate", compact=True,
                 tooltip="Draft message with AI (ctrl+g)",

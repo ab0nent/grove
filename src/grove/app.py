@@ -148,11 +148,15 @@ class GroveApp(App):
     """
 
     BINDINGS = [
-        ("1", "show_tab('tab-local-changes')", "Changes"),
-        ("2", "show_tab('tab-log')", "Log"),
-        ("3", "show_tab('tab-stash')", "Stash"),
-        ("4", "show_tab('tab-ai')", "AI"),
-        ("q", "confirm_quit", "Quit"),
+        Binding("1", "show_tab('tab-local-changes')", "Changes",
+                tooltip="Local Changes — review, commit, and manage uncommitted files"),
+        Binding("2", "show_tab('tab-log')", "Log",
+                tooltip="Log — commit graph, branches, and history actions"),
+        Binding("3", "show_tab('tab-stash')", "Stash",
+                tooltip="Stash — stashed changesets"),
+        Binding("4", "show_tab('tab-ai')", "AI",
+                tooltip="AI — enable and configure the local Ollama assistant"),
+        Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
     ]
 
@@ -219,7 +223,9 @@ class GroveApp(App):
                 yield AIView()
         # overlay layer: sits on the empty right end of the tab bar row without
         # taking layout space; same link-action pattern as the modal ✕ close controls
-        yield Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
+        quit_corner = Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
+        quit_corner.tooltip = "Quit Grove (asks to confirm)"
+        yield quit_corner
         yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:

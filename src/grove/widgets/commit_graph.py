@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, Input
@@ -104,13 +105,22 @@ def render_subject_cell(commit: Commit, max_width: int) -> Text:
 
 class CommitGraphPanel(Vertical):
     BINDINGS = [
-        ("slash", "focus_search", "Search"),
-        ("p", "cherry_pick", "Cherry-pick"),
-        ("r", "revert_commit", "Revert"),
-        ("z", "undo_commit", "Undo"),
-        ("e", "edit_message", "Edit msg"),
-        ("t", "edit_date", "Date"),
-        ("s", "squash", "Squash"),
+        Binding("slash", "focus_search", "Search",
+                tooltip="Search commits: free text, a hash, author:name, or code:string"),
+        Binding("p", "cherry_pick", "Cherry-pick",
+                tooltip="Apply the selected commit onto the current branch (asks to confirm)"),
+        Binding("r", "revert_commit", "Revert",
+                tooltip="Create a new commit that undoes the selected commit (asks to confirm)"),
+        Binding("z", "undo_commit", "Undo",
+                tooltip="Undo the last commit, returning its changes to Local Changes "
+                "(unpushed HEAD only)"),
+        Binding("e", "edit_message", "Edit msg",
+                tooltip="Reword the last commit's message (unpushed HEAD only)"),
+        Binding("t", "edit_date", "Date",
+                tooltip="Change the last commit's date (unpushed HEAD only)"),
+        Binding("s", "squash", "Squash",
+                tooltip="Squash the selected run of commits ending at HEAD into one "
+                "(unpushed commits only)"),
     ]
 
     class CommitSelected(Message):
@@ -137,6 +147,8 @@ class CommitGraphPanel(Vertical):
         yield Input(
             placeholder="Text, hash, author:name, or code:string — filters as you type",
             id="log-search",
+            tooltip="Search commits: free text, a hash, author:name, or code:string "
+            "(pickaxe) — enter applies, esc clears",
         )
         yield DataTable(cursor_type="row", zebra_stripes=False)
 

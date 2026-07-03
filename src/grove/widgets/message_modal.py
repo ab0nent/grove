@@ -21,8 +21,10 @@ class MessageModal(ModalScreen[str | None]):
     """
 
     BINDINGS = [
-        Binding("ctrl+s", "confirm", "Save", priority=True),
-        Binding("escape", "cancel", "Cancel", priority=True),
+        Binding("ctrl+s", "confirm", "Save", priority=True,
+                tooltip="Save the edited message"),
+        Binding("escape", "cancel", "Cancel", priority=True,
+                tooltip="Close without changing the message"),
     ]
 
     DEFAULT_CSS = """

@@ -14,8 +14,10 @@ class ConfirmModal(ModalScreen[bool]):
     """Dismisses True on confirm, False on cancel."""
 
     BINDINGS = [
-        Binding("enter", "confirm", "Confirm"),
-        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "confirm", "Confirm",
+                tooltip="Confirm and run the action"),
+        Binding("escape", "cancel", "Cancel",
+                tooltip="Close without doing anything"),
     ]
 
     DEFAULT_CSS = """

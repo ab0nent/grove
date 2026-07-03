@@ -16,8 +16,10 @@ class StashModal(ModalScreen[str | None]):
     BINDINGS = [
         # priority: the focused Input has its own hidden enter binding, which
         # would otherwise win the key and keep "enter" out of the footer
-        Binding("enter", "confirm", "Stash", priority=True),
-        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "confirm", "Stash", priority=True,
+                tooltip="Stash all local changes with this message"),
+        Binding("escape", "cancel", "Cancel",
+                tooltip="Close without stashing"),
     ]
 
     DEFAULT_CSS = """
@@ -46,7 +48,10 @@ class StashModal(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="stash-modal"):
             yield Static(self.summary)
-            yield Input(placeholder="Stash message (optional)")
+            yield Input(
+                placeholder="Stash message (optional)",
+                tooltip="Optional message for the new stash — enter stashes, esc cancels",
+            )
             yield GroveFooter()
 
     def on_mount(self) -> None:

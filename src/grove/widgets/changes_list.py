@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
@@ -63,15 +64,24 @@ def render_change(change: WorkingChange, selected: bool = False) -> Text:
 
 class ChangesListPanel(Vertical):
     BINDINGS = [
-        ("space", "toggle_select", "Select"),
-        ("c", "commit", "Commit"),
-        ("s", "stash", "Stash"),
-        ("t", "track", "Add to VCS"),
-        ("u", "untrack", "Untrack"),
-        ("i", "ignore", "Ignore"),
-        ("x", "delete", "Delete"),
-        ("z", "rollback", "Rollback"),
-        ("h", "file_history", "History"),
+        Binding("space", "toggle_select", "Select",
+                tooltip="Mark or unmark the file — a commit takes exactly the marked files"),
+        Binding("c", "commit", "Commit",
+                tooltip="Focus the commit message editor below the file list"),
+        Binding("s", "stash", "Stash",
+                tooltip="Stash all local changes (asks for an optional message)"),
+        Binding("t", "track", "Add to VCS",
+                tooltip="Start tracking the selected untracked file (git add)"),
+        Binding("u", "untrack", "Untrack",
+                tooltip="Stop tracking a newly added file — it stays on disk"),
+        Binding("i", "ignore", "Ignore",
+                tooltip="Add the selected untracked file to the repo's .gitignore"),
+        Binding("x", "delete", "Delete",
+                tooltip="Delete the selected untracked file from disk (asks to confirm)"),
+        Binding("z", "rollback", "Rollback",
+                tooltip="Discard the file's uncommitted changes, restoring HEAD (asks to confirm)"),
+        Binding("h", "file_history", "History",
+                tooltip="Show the selected file's commit history"),
     ]
 
     class FileSelected(Message):

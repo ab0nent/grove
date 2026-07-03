@@ -19,9 +19,11 @@ from grove.widgets.footer import GroveFooter
 
 class CommitDiffScreen(ModalScreen[None]):
     BINDINGS = [
-        Binding("s", "toggle_layout", "Split/unified"),
-        Binding("a", "toggle_annotations", "Annotate"),
-        Binding("escape", "dismiss", "Close"),
+        Binding("s", "toggle_layout", "Split/unified",
+                tooltip="Switch the diff between unified and side-by-side layout"),
+        Binding("a", "toggle_annotations", "Annotate",
+                tooltip="Toggle per-line blame annotations (date, author, commit)"),
+        Binding("escape", "dismiss", "Close", tooltip="Close this screen"),
         Binding("q", "dismiss", "Close", show=False),
     ]
 
@@ -66,7 +68,9 @@ class CommitDiffScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="diff-modal"):
-            yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
+            close = Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
+            close.tooltip = "Close (esc)"
+            yield close
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
             yield GroveFooter()
 

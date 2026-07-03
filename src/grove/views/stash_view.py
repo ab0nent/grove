@@ -10,6 +10,7 @@ from __future__ import annotations
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Static
 
@@ -22,11 +23,17 @@ from grove.widgets.files_table import FilesTable
 
 class StashView(Horizontal):
     BINDINGS = [
-        ("u", "unstash", "Unstash"),
-        ("p", "pop", "Pop"),
-        ("x", "drop", "Delete"),
-        ("space", "toggle_select", "Select"),
-        ("d", "open_diff", "Diff"),
+        Binding("u", "unstash", "Unstash",
+                tooltip="Apply the stash to the working tree, keeping the stash — "
+                "from the files pane, restores only the marked files"),
+        Binding("p", "pop", "Pop",
+                tooltip="Apply the stash and delete it if it applies cleanly"),
+        Binding("x", "drop", "Delete",
+                tooltip="Delete the selected stash (asks to confirm)"),
+        Binding("space", "toggle_select", "Select",
+                tooltip="Mark files to unstash individually with u"),
+        Binding("d", "open_diff", "Diff",
+                tooltip="Open the selected file's stash diff in a modal"),
     ]
 
     def __init__(self, git: GitService) -> None:

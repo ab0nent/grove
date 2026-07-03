@@ -28,11 +28,20 @@ class AIView(Vertical):
                 "Press enter in a field to apply.",
                 id="ai-help",
             )
-            yield Checkbox("Use Ollama", value=config.ai_enabled, id="ollama-enabled")
+            yield Checkbox(
+                "Use Ollama", value=config.ai_enabled, id="ollama-enabled",
+                tooltip="Enable AI assistance via a local Ollama server",
+            )
             yield Static("Address", classes="ai-label")
-            yield Input(value=config.ollama_url, placeholder="http://localhost:11434", id="ollama-url")
+            yield Input(
+                value=config.ollama_url, placeholder="http://localhost:11434", id="ollama-url",
+                tooltip="Ollama server address — diffs are sent here, keep it local",
+            )
             yield Static("Model", classes="ai-label")
-            yield Input(value=config.ollama_model, placeholder="qwen2.5-coder:3b", id="ollama-model")
+            yield Input(
+                value=config.ollama_model, placeholder="qwen2.5-coder:3b", id="ollama-model",
+                tooltip="Ollama model used for drafts and summaries — must be pulled already",
+            )
             yield Static("", id="ai-status")
 
     def on_mount(self) -> None:

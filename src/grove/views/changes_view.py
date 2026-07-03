@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal
 
 from grove.git.service import GitError, GitService
@@ -13,9 +14,12 @@ from grove.widgets.diff_view import DiffPanel
 
 class ChangesView(Horizontal):
     BINDINGS = [
-        ("s", "toggle_layout", "Split/unified"),
-        ("a", "toggle_annotations", "Annotate"),
-        ("g", "summarize", "AI summary"),
+        Binding("s", "toggle_layout", "Split/unified",
+                tooltip="Switch the diff between unified and side-by-side layout"),
+        Binding("a", "toggle_annotations", "Annotate",
+                tooltip="Toggle per-line blame annotations (date, author, commit)"),
+        Binding("g", "summarize", "AI summary",
+                tooltip="Summarize the working-tree changes with AI"),
     ]
 
     def action_toggle_layout(self) -> None:

@@ -17,6 +17,8 @@ class GroveFooter(Footer):
     """
 
     def compose(self) -> ComposeResult:
+        # hover tooltips come from each Binding's own tooltip= (Footer passes
+        # them through to the keys) — define them at the binding, not here
         widgets = list(super().compose())
         right_keys = [
             widget

@@ -18,7 +18,7 @@ from grove.widgets.footer import GroveFooter
 
 class FileHistoryScreen(ModalScreen[None]):
     BINDINGS = [
-        Binding("escape", "dismiss", "Close"),
+        Binding("escape", "dismiss", "Close", tooltip="Close this screen"),
         Binding("q", "dismiss", "Close", show=False),
     ]
 
@@ -58,7 +58,9 @@ class FileHistoryScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="history-modal"):
-            yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
+            close = Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
+            close.tooltip = "Close (esc)"
+            yield close
             yield FilesTable(cursor_type="row")
             yield GroveFooter()
 

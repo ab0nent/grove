@@ -39,8 +39,10 @@ class DateModal(ModalScreen[datetime | None]):
     BINDINGS = [
         # priority: the focused Input has its own hidden enter binding, which
         # would otherwise win the key and keep "enter" out of the footer
-        Binding("enter", "confirm", "Apply", priority=True),
-        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "confirm", "Apply", priority=True,
+                tooltip="Rewrite the commit with the new date"),
+        Binding("escape", "cancel", "Cancel",
+                tooltip="Close without changing the commit"),
     ]
 
     DEFAULT_CSS = """
@@ -73,6 +75,7 @@ class DateModal(ModalScreen[datetime | None]):
             yield Input(
                 value=self.initial.strftime("%d.%m.%Y %H:%M:%S"),
                 placeholder="dd.mm.yyyy hh:mm[:ss]",
+                tooltip="New commit date as dd.mm.yyyy hh:mm[:ss] — enter confirms, esc cancels",
             )
             yield GroveFooter()
 

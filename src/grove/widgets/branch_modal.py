@@ -25,9 +25,12 @@ class BranchNameModal(ModalScreen[str | None]):
     BINDINGS = [
         # priority: the focused Input has its own hidden enter binding, which
         # would otherwise win the key and keep "enter" out of the footer
-        Binding("enter", "confirm", "OK", priority=True),
-        Binding("ctrl+g", "suggest", "Suggest", priority=True),
-        Binding("escape", "cancel", "Cancel"),
+        Binding("enter", "confirm", "OK", priority=True,
+                tooltip="Confirm the branch name"),
+        Binding("ctrl+g", "suggest", "Suggest", priority=True,
+                tooltip="Suggest a branch name with AI from what you typed"),
+        Binding("escape", "cancel", "Cancel",
+                tooltip="Close without touching any branch"),
     ]
 
     DEFAULT_CSS = """
@@ -58,7 +61,10 @@ class BranchNameModal(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="branch-modal"):
             yield Static(self.summary)
-            yield Input(value=self.initial, placeholder="Branch name")
+            yield Input(
+                value=self.initial, placeholder="Branch name",
+                tooltip="Branch name — enter confirms, esc cancels",
+            )
             yield GroveFooter()
 
     def on_mount(self) -> None:
