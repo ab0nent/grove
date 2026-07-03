@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
+from grove.ai import AIError
 from grove.widgets.footer import GroveFooter
 
 
@@ -15,12 +17,16 @@ class BranchNameModal(ModalScreen[str | None]):
     """Dismisses with the entered branch name, or None on cancel.
 
     The name is required: confirming with an empty input does nothing.
+
+    When AI is enabled and healthy, `ctrl+g` turns whatever is typed in the input into
+    a kebab-case branch-name suggestion (treating the text as a rough intent).
     """
 
     BINDINGS = [
         # priority: the focused Input has its own hidden enter binding, which
         # would otherwise win the key and keep "enter" out of the footer
         Binding("enter", "confirm", "OK", priority=True),
+        Binding("ctrl+g", "suggest", "Suggest", priority=True),
         Binding("escape", "cancel", "Cancel"),
     ]
 
@@ -67,6 +73,27 @@ class BranchNameModal(ModalScreen[str | None]):
         name = self.query_one(Input).value.strip()
         if name:
             self.dismiss(name)
+
+    def action_suggest(self) -> None:
+        if not self.app.ai_available:
+            self.notify("Enable AI in the AI tab first", timeout=3)
+            return
+        intent = self.query_one(Input).value.strip()
+        if not intent:
+            self.notify("Type a short description first, then press ctrl+g", timeout=3)
+            return
+        self._suggest(intent)
+
+    @work(exclusive=True, group="ai-branch")
+    async def _suggest(self, intent: str) -> None:
+        self.notify("Suggesting a branch name…", timeout=2)
+        try:
+            name = await self.app.ai.suggest_branch_name(intent)
+        except AIError as error:
+            self.notify(str(error), severity="error", title="AI")
+            return
+        if name:
+            self.query_one(Input).value = name
 
     def action_cancel(self) -> None:
         self.dismiss(None)

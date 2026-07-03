@@ -736,6 +736,26 @@ class GitService:
             "diff-tree", "-p", "--root", "--no-color", commit.sha, "--", *paths
         )
 
+    async def commit_diff(self, commit: Commit) -> str:
+        """Whole-commit unified diff vs its first parent (or the root for an initial
+        commit). Read-only — the AI layer uses this to summarize a commit."""
+        if commit.parents:
+            return await self._run(
+                "diff", "--no-color", "-M", commit.parents[0], commit.sha
+            )
+        return await self._run("diff-tree", "-p", "--root", "--no-color", commit.sha)
+
+    async def combined_working_diff(self, changes: list[WorkingChange]) -> str:
+        """Concatenated working-tree diff over a set of changes (reusing ``diff_file``'s
+        per-change semantics, including the ``--no-index`` path for untracked files).
+        Read-only — the AI layer uses this to draft a commit message or summary."""
+        parts: list[str] = []
+        for change in changes:
+            text = await self.diff_file(change)
+            if text.strip():
+                parts.append(text)
+        return "\n".join(parts)
+
     async def branches_containing(self, sha: str) -> list[str]:
         output = await self._run(
             "branch", "-a", "--contains", sha, "--format=%(refname:short)"

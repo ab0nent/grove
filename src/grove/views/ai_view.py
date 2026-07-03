@@ -1,0 +1,76 @@
+"""AI tab: opt-in Ollama integration.
+
+A checkbox enables it, two inputs hold the endpoint address and model name, and a
+status line reflects the automatic health check. Editing a field and pressing enter
+(or toggling the checkbox) persists the config and re-checks — the app owns the
+`GroveConfig` and the health worker; this view is just the form. When enabled and
+healthy, the four AI features (commit message, commit/changes summaries, branch-name
+suggestion) light up elsewhere in the app.
+"""
+
+from __future__ import annotations
+
+from textual.app import ComposeResult
+from textual.containers import Vertical
+from textual.widgets import Checkbox, Input, Static
+
+from grove.config import GroveConfig
+
+
+class AIView(Vertical):
+    def compose(self) -> ComposeResult:
+        config: GroveConfig = self.app.config
+        with Vertical(id="ai-form"):
+            yield Static(
+                "Use a local Ollama model to draft commit messages, summarize commits "
+                "and working-tree changes, and suggest branch names. Diffs are sent to "
+                "the address below — keep it local unless you intend otherwise. "
+                "Press enter in a field to apply.",
+                id="ai-help",
+            )
+            yield Checkbox("Use Ollama", value=config.ai_enabled, id="ollama-enabled")
+            yield Static("Address", classes="ai-label")
+            yield Input(value=config.ollama_url, placeholder="http://localhost:11434", id="ollama-url")
+            yield Static("Model", classes="ai-label")
+            yield Input(value=config.ollama_model, placeholder="qwen2.5-coder:3b", id="ollama-model")
+            yield Static("", id="ai-status")
+
+    def on_mount(self) -> None:
+        self.query_one("#ai-form", Vertical).border_title = "AI"
+        self.render_status()
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        self._apply()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._apply()
+
+    def _apply(self) -> None:
+        config = GroveConfig(
+            ai_enabled=self.query_one("#ollama-enabled", Checkbox).value,
+            ollama_url=self.query_one("#ollama-url", Input).value.strip() or GroveConfig.ollama_url,
+            ollama_model=self.query_one("#ollama-model", Input).value.strip()
+            or GroveConfig.ollama_model,
+        )
+        self.app.apply_ai_config(config)
+
+    def render_status(self) -> None:
+        """Reflect the app's current AI state — called on mount and by the app after a
+        health check completes."""
+        config: GroveConfig = self.app.config
+        if not config.ai_enabled:
+            self.set_status("○ Disabled", "dim")
+            return
+        detail = self.app.ai_health_detail
+        if not detail:
+            self.set_status("… Checking Ollama", "dim")
+        elif self.app.ai_available:
+            self.set_status(f"● {detail}", "#98c379")
+        else:
+            self.set_status(f"● {detail}", "#e06c75")
+
+    def set_status(self, text: str, color: str = "") -> None:
+        from rich.text import Text
+
+        self.query_one("#ai-status", Static).update(Text(text, style=color) if color else text)
