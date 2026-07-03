@@ -7,7 +7,7 @@ from grove.git.blame import parse_blame
 from grove.git.diff import parse_diff
 from grove.git.models import BlameLine
 from grove.git.service import GitService
-from grove.widgets.diff_render import ANNOTATION_WIDTH, DiffRenderer
+from grove.widgets.diff_render import DiffRenderer
 from grove.widgets.diff_view import DiffPanel
 from tests.test_changes import make_dirty
 
@@ -69,11 +69,13 @@ def test_renderer_annotation_gutter():
         1: BlameLine(SHA_A, "Alice Cooper-Longname", datetime(2026, 5, 26)),
         2: BlameLine(UNCOMMITTED, "Not Committed Yet", datetime(2026, 7, 3)),
     }
-    lines = DiffRenderer("a.txt", blame=blame).unified(parse_diff(DIFF))
+    renderer = DiffRenderer("a.txt", blame=blame)
+    lines = renderer.unified(parse_diff(DIFF))
     context = next(line for line in lines if "one" in line.plain)
-    assert context.plain.startswith(f"26.05.26 Alice Coop {SHA_A[:7]}")
+    # author column fits the longest name, capped at 20 chars
+    assert context.plain.startswith(f"26.05.26 Alice Cooper-Longnam {SHA_A[:7]}")
     deleted = next(line for line in lines if "two" in line.plain)
-    assert deleted.plain.startswith(" " * ANNOTATION_WIDTH)  # no new-side line: blank
+    assert deleted.plain.startswith(" " * renderer.annotation_width)  # no new-side line: blank
     added = next(line for line in lines if line.plain.lstrip().startswith("not committed yet"))
     assert "2" in added.plain
     # without blame there is no gutter at all

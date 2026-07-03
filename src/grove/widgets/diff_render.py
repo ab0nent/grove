@@ -17,7 +17,8 @@ DEL_EMPH = "on #5c2b2e"
 HUNK_STYLE = "italic #56b6c2 on #1c2430"
 GUTTER_WIDTH = 12
 ANNOTATION_STYLE = "#6a7380"
-ANNOTATION_WIDTH = 28  # "dd.mm.yy author..... sha7 "
+MAX_AUTHOR_WIDTH = 20
+MIN_AUTHOR_WIDTH = 10
 
 Spans = list[tuple[int, int]]
 
@@ -31,6 +32,14 @@ class DiffRenderer:
 
     def __init__(self, path: str, blame: dict[int, BlameLine] | None = None) -> None:
         self._blame = blame
+        author_lengths = [
+            len(b.author) for b in (blame or {}).values() if not b.is_uncommitted
+        ]
+        self._author_width = min(
+            max([MIN_AUTHOR_WIDTH, *author_lengths]), MAX_AUTHOR_WIDTH
+        )
+        # "dd.mm.yy <author> <sha7> "
+        self.annotation_width = 8 + 1 + self._author_width + 1 + 7 + 1
         self._syntax: Syntax | None = None
         try:
             lexer = Syntax.guess_lexer(path, code="")
@@ -84,7 +93,7 @@ class DiffRenderer:
     # ----- side by side ----------------------------------------------------
 
     def split(self, diff: FileDiff, width: int) -> list[Text]:
-        annotation_width = ANNOTATION_WIDTH if self._blame is not None else 0
+        annotation_width = self.annotation_width if self._blame is not None else 0
         column = max(24, (width - 3 - annotation_width) // 2)
         out: list[Text] = []
         for hunk in diff.hunks:
@@ -147,12 +156,14 @@ class DiffRenderer:
             return Text()
         info = self._blame.get(new_line_number) if new_line_number is not None else None
         if info is None:
-            return Text(" " * ANNOTATION_WIDTH)
+            return Text(" " * self.annotation_width)
         if info.is_uncommitted:
-            return Text(f"{'not committed yet':<{ANNOTATION_WIDTH - 1}} ", style="italic #d19a66")
-        cell = (
-            f"{info.authored_at:%d.%m.%y} {info.author[:10]:<10} {info.sha[:7]} "
-        )
+            return Text(
+                f"{'not committed yet':<{self.annotation_width - 1}} ",
+                style="italic #d19a66",
+            )
+        author = info.author[: self._author_width]
+        cell = f"{info.authored_at:%d.%m.%y} {author:<{self._author_width}} {info.sha[:7]} "
         return Text(cell, style=ANNOTATION_STYLE)
 
     def _emphasis(self, run: Run) -> dict[int, Spans]:
