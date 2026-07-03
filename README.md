@@ -54,6 +54,9 @@ tracking checkouts made outside Grove too.
 
 ## Run
 
+Grove drives the `git` CLI, so git must be installed and on `PATH`; it exits
+with a clear message at startup if git is missing or the path is not a repository.
+
 ```sh
 uv run grove [path-to-repo]   # defaults to the current directory
 ```

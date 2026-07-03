@@ -193,11 +193,16 @@ class GroveApp(App):
 
 def main() -> None:
     path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path.cwd()
-    check = subprocess.run(
-        ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        check = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        print("grove: git executable not found — install git and ensure it is on PATH",
+              file=sys.stderr)
+        raise SystemExit(1) from None
     if check.returncode != 0:
         print(f"grove: not a git repository: {path}", file=sys.stderr)
         raise SystemExit(1)

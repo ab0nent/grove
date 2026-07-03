@@ -136,3 +136,30 @@ async def test_details_show_changed_files(repo):
         files_tree = app.query_one(CommitDetailsPanel).query_one("#files-tree", Tree)
         labels = collect_labels(files_tree.root)
         assert any("b.txt" in label for label in labels)  # merge vs first parent adds b.txt
+
+
+def test_main_exits_cleanly_without_git(monkeypatch, tmp_path, capsys):
+    from grove.app import main
+
+    monkeypatch.setattr("sys.argv", ["grove", str(tmp_path)])
+    monkeypatch.setenv("PATH", str(tmp_path))  # no git anywhere on PATH
+    try:
+        main()
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("main() should exit when git is missing")
+    assert "git executable not found" in capsys.readouterr().err
+
+
+def test_main_exits_cleanly_outside_repo(monkeypatch, tmp_path, capsys):
+    from grove.app import main
+
+    monkeypatch.setattr("sys.argv", ["grove", str(tmp_path)])
+    try:
+        main()
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("main() should exit outside a git repository")
+    assert "not a git repository" in capsys.readouterr().err
