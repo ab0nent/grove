@@ -20,7 +20,9 @@ uv run grove [path-to-repo]   # defaults to the current directory
 
 Keys: `1`/`2` switch tabs (Local Changes / Log), arrows to navigate, `/` search,
 `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
-its changed files and metadata; selecting a changed file shows its diff vs HEAD.
+its changed files and metadata; selecting a file in Commit Details opens that file's
+diff for the commit in a modal (`Esc` closes). In Local Changes, selecting a file
+shows its diff vs HEAD.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), or `author:name`. Enter applies the filter, Escape clears it.

@@ -12,6 +12,7 @@ from textual.widgets import Static, Tree
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
+from grove.widgets.diff_screen import CommitDiffScreen
 
 STATUS_STYLES = {
     "A": "#98c379",
@@ -60,6 +61,7 @@ class CommitDetailsPanel(Vertical):
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
+        self._commit: Commit | None = None
 
     def compose(self) -> ComposeResult:
         tree: Tree = Tree("Files", id="files-tree")
@@ -72,7 +74,13 @@ class CommitDetailsPanel(Vertical):
         self.border_title = "Commit Details"
 
     def show_commit(self, commit: Commit) -> None:
+        self._commit = commit
         self._load(commit)
+
+    def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
+        if isinstance(event.node.data, FileChange) and self._commit is not None:
+            event.stop()
+            self.app.push_screen(CommitDiffScreen(self.git, self._commit, event.node.data))
 
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:

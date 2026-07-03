@@ -98,6 +98,17 @@ class GitService:
         paths = [p for p in (change.old_path, change.path) if p]
         return await self._run("diff", "--no-color", "-M", "HEAD", "--", *paths)
 
+    async def commit_file_diff(self, commit: Commit, change: FileChange) -> str:
+        """Unified diff of one file as changed by a commit (vs first parent)."""
+        paths = [p for p in (change.old_path, change.path) if p]
+        if commit.parents:
+            return await self._run(
+                "diff", "--no-color", "-M", commit.parents[0], commit.sha, "--", *paths
+            )
+        return await self._run(
+            "diff-tree", "-p", "--root", "--no-color", commit.sha, "--", *paths
+        )
+
     async def branches_containing(self, sha: str) -> list[str]:
         output = await self._run(
             "branch", "-a", "--contains", sha, "--format=%(refname:short)"
