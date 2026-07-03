@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.message import Message
@@ -114,6 +114,8 @@ class CommitGraphPanel(Vertical):
         self._exhausted = False
         self._focus_on_load = True
         self._restore_sha: str | None = None
+        self._resize_timer = None
+        self._rendered_width = 0
 
     def compose(self) -> ComposeResult:
         yield Input(
@@ -193,16 +195,10 @@ class CommitGraphPanel(Vertical):
         first_batch = not self._rows
         self._rows.extend(rows)
         table = self.query_one(DataTable)
+        self._rendered_width = table.size.width
         subject_width = self._subject_width(rows)
         for row in rows:
-            commit = row.commit
-            table.add_row(
-                render_graph_cell(row),
-                render_subject_cell(commit, subject_width),
-                commit.author_name,
-                commit.authored_at.strftime("%d.%m.%Y, %H:%M"),
-                key=commit.sha,
-            )
+            self._add_table_row(table, row, subject_width)
         if first_batch and self._rows:
             if self._focus_on_load:
                 table.focus()
@@ -216,6 +212,41 @@ class CommitGraphPanel(Vertical):
                 self._restore_sha = None
             if not restored:
                 self.post_message(self.CommitSelected(self._rows[0].commit))
+
+    def _add_table_row(self, table: DataTable, row: GraphRow, subject_width: int) -> None:
+        commit = row.commit
+        table.add_row(
+            render_graph_cell(row),
+            render_subject_cell(commit, subject_width),
+            commit.author_name,
+            commit.authored_at.strftime("%d.%m.%Y, %H:%M"),
+            key=commit.sha,
+        )
+
+    def on_resize(self, event: events.Resize) -> None:
+        # subjects are truncated to the width at load time; re-render after resizes
+        if not self._rows or event.size.width == self._rendered_width:
+            return
+        if self._resize_timer is not None:
+            self._resize_timer.stop()
+        self._resize_timer = self.set_timer(0.25, self._rerender_rows)
+
+    def _rerender_rows(self) -> None:
+        table = self.query_one(DataTable)
+        if not self._rows:
+            return
+        cursor = table.cursor_row
+        sha = self._rows[cursor].commit.sha if 0 <= cursor < len(self._rows) else None
+        self._rendered_width = table.size.width
+        subject_width = self._subject_width([])
+        table.clear()
+        for row in self._rows:
+            self._add_table_row(table, row, subject_width)
+        if sha is not None:
+            try:
+                table.move_cursor(row=table.get_row_index(sha), animate=False)
+            except Exception:
+                pass
 
     def _subject_width(self, new_rows: list[GraphRow]) -> int:
         """Fit Subject into the remaining table width so Author and Date stay visible."""

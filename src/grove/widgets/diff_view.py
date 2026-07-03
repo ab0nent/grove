@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import RichLog
@@ -23,6 +23,7 @@ class DiffPanel(Vertical):
         self.mode = "unified"
         self.annotate = False
         self._blame: dict[int, BlameLine] | None = None
+        self._resize_timer = None
 
     def compose(self) -> ComposeResult:
         yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
@@ -65,6 +66,16 @@ class DiffPanel(Vertical):
 
     def show_change(self, change: WorkingChange) -> None:
         self._load(change)
+
+    def on_resize(self, event: events.Resize) -> None:
+        # split-mode column widths depend on the panel width; re-render after resizes
+        if self.current_diff is None or self.mode != "split":
+            return
+        if self._resize_timer is not None:
+            self._resize_timer.stop()
+        self._resize_timer = self.set_timer(
+            0.25, lambda: self.current_diff and self._render_diff(self.current_diff)
+        )
 
     def show_empty(self) -> None:
         self.current_diff = None

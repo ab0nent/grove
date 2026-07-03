@@ -33,7 +33,7 @@ async def test_log_view_populates(repo):
         labels = collect_labels(tree.root)
         assert "HEAD → main" in labels  # current branch surfaced on the HEAD leaf
         panel = app.query_one(BranchTreePanel)
-        assert "Branches · main" in str(panel.border_title)
+        assert str(panel.border_title) == "Branches"
         assert "Local" in labels and "Remote" not in labels  # no remotes in fixture
         assert "feature" in labels  # grouping folder for feature/x
 

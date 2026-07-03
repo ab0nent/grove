@@ -98,7 +98,6 @@ class BranchTreePanel(Vertical):
         tree.clear()
         needle = needle.strip().lower()
         current = self._current_branch()
-        self.border_title = f"Branches · {current}" if current else "Branches · detached HEAD"
         head_label = Text("HEAD → ")
         head_label.append(current or "detached", style="bold #56b6c2")
         tree.root.add_leaf(head_label, data="HEAD")
