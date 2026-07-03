@@ -12,6 +12,9 @@ When a change adds, removes, or alters user-visible behavior (features, keys, la
 
 ## Commands
 
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) — install it via
+`brew install uv` (macOS) or `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+
 ```sh
 uv sync                                  # install deps
 uv run grove [path-to-repo]              # run the app (defaults to cwd)
