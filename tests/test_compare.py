@@ -106,6 +106,16 @@ async def test_compare_files_follow_selected_commit(repo):
         await pilot.pause(0.4)
         assert "c.txt" in str(files.get_row_at(0)[0])
 
+        # context-aware copy: files table focused → path, commits table → hash
+        copied: list[str] = []
+        app.copy_to_clipboard = copied.append
+        files.focus()
+        await pilot.press("y")
+        assert copied == ["c.txt"]
+        commits.focus()
+        await pilot.press("y")
+        assert len(copied[-1]) == 40  # full commit sha
+
         # Enter on a file opens the commit-scoped diff
         files.focus()
         await pilot.press("enter")

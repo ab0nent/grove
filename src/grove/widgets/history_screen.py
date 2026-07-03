@@ -12,6 +12,7 @@ from textual.widgets import DataTable, Footer, Static
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.diff_screen import CommitDiffScreen
+from grove.widgets.files_table import FilesTable
 
 
 class FileHistoryScreen(ModalScreen[None]):
@@ -58,7 +59,7 @@ class FileHistoryScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="history-modal"):
             yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
-            yield DataTable(cursor_type="row")
+            yield FilesTable(cursor_type="row")
             yield Footer()
 
     def on_mount(self) -> None:

@@ -22,6 +22,7 @@ from grove.git.service import GitError, GitService
 from grove.widgets.commit_details import STATUS_STYLES
 from grove.widgets.diff_render import DiffRenderer
 from grove.widgets.diff_screen import CommitDiffScreen
+from grove.widgets.files_table import FilesTable
 
 MODAL_CLOSE = "[@click=screen.dismiss]✕ close[/]"
 
@@ -40,7 +41,7 @@ def render_file(change: FileChange) -> Text:
 class CompareScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("f", "toggle_files_scope", "Commit/all files"),
-        Binding("y", "copy_sha", "Copy hash"),
+        Binding("y", "copy_selection", "Copy hash/path"),
         Binding("escape", "dismiss", "Close"),
         Binding("q", "dismiss", "Close", show=False),
     ]
@@ -109,7 +110,7 @@ class CompareScreen(ModalScreen[None]):
                 yield DataTable(cursor_type="row", id="compare-commits")
                 with Vertical(id="files-side"):
                     yield Static(id="files-header")
-                    yield DataTable(cursor_type="row", show_header=False, id="compare-files")
+                    yield FilesTable(cursor_type="row", show_header=False, id="compare-files")
             yield Footer()
 
     def on_mount(self) -> None:
@@ -216,7 +217,16 @@ class CompareScreen(ModalScreen[None]):
         else:
             self.app.push_screen(RangeDiffScreen(self.git, self.base, self.target, change))
 
-    def action_copy_sha(self) -> None:
+    def action_copy_selection(self) -> None:
+        """Copy what the focused table has selected: file path or commit hash."""
+        files = self.query_one("#compare-files", FilesTable)
+        if files.has_focus:
+            row = files.cursor_row
+            if 0 <= row < len(self._shown_files):
+                path = self._shown_files[row].path
+                self.app.copy_to_clipboard(path)
+                self.notify(f"Copied {path}", timeout=2)
+            return
         row = self.query_one("#compare-commits", DataTable).cursor_row
         if 0 <= row < len(self._commits):
             commit = self._commits[row]

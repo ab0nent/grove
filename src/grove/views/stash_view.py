@@ -11,9 +11,25 @@ from textual.widgets import DataTable, Static
 from grove.git.models import FileChange, StashEntry
 from grove.git.service import GitError, GitService
 from grove.widgets.compare_screen import RangeDiffScreen, render_file
+from grove.widgets.files_table import FilesTable
 
 
 class StashView(Horizontal):
+    BINDINGS = [("y", "copy_selection", "Copy path/hash")]
+
+    def action_copy_selection(self) -> None:
+        files = self.query_one("#stash-files", FilesTable)
+        if files.has_focus:
+            row = files.cursor_row
+            if 0 <= row < len(self._files):
+                path = self._files[row].path
+                self.app.copy_to_clipboard(path)
+                self.notify(f"Copied {path}", timeout=2)
+            return
+        if self._current is not None:
+            self.app.copy_to_clipboard(self._current.sha)
+            self.notify(f"Copied {self._current.sha[:8]}", timeout=2)
+
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
@@ -26,7 +42,7 @@ class StashView(Horizontal):
         yield stashes
         with Vertical(id="stash-files-side"):
             yield Static(id="stash-files-header")
-            yield DataTable(cursor_type="row", show_header=False, id="stash-files")
+            yield FilesTable(cursor_type="row", show_header=False, id="stash-files")
 
     def on_mount(self) -> None:
         table = self.query_one("#stash-list", DataTable)
