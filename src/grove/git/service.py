@@ -6,9 +6,10 @@ branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 ``delete_files``, ``rollback_files``), committing local changes
-(``commit_changes``), and history editing on the current branch
+(``commit_changes``), history editing on the current branch
 (``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
-``amend_date``, ``squash_commits``).
+``amend_date``, ``squash_commits``), and remote sync of the current branch
+with its upstream (``pull``, ``push``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -166,8 +167,9 @@ class GitService:
         has nothing to refuse, so the UI must confirm before calling it.
 
         Like the other history rewrites it refuses when any commit being
-        rewritten (``onto..HEAD``) is already on a remote branch — Grove has
-        no push to reconcile the divergence. A detached HEAD is refused
+        rewritten (``onto..HEAD``) is already on a remote branch — Grove's
+        ``push`` is a plain push with no force flags, so it could never
+        reconcile the divergence. A detached HEAD is refused
         (there is no branch to move). No force flags beyond that: git itself
         refuses a dirty working tree. A conflicting rebase is aborted
         outright — Grove has no conflict-resolution UI, so the repo is never
@@ -214,6 +216,52 @@ class GitService:
             with contextlib.suppress(GitError):
                 await self._exec("merge", "--abort")
             raise
+
+    async def pull(self) -> str:
+        """Fetch the current branch's upstream and merge it in (plain
+        ``git pull --no-rebase --no-edit``) — a sanctioned mutation (see
+        module docstring). Like ``merge_branch`` it creates history without
+        rewriting any, but git has nothing to refuse for a clean update, so
+        the UI must confirm before calling it.
+
+        ``--no-rebase`` pins the integration to a merge regardless of
+        ``pull.rebase`` config, so a conflicting pull is always aborted the
+        same way (``git merge --abort``) — Grove has no conflict-resolution
+        UI, so the repo is never left mid-merge. No repository or refspec
+        arguments are ever passed, so git itself refuses a detached HEAD and
+        a branch with no upstream, and refuses when local changes would be
+        clobbered. Returns git's stdout so the caller can surface
+        "Already up to date".
+        """
+        try:
+            return await self._exec("pull", "--no-rebase", "--no-edit")
+        except GitError:
+            with contextlib.suppress(GitError):
+                await self._exec("merge", "--abort")
+            raise
+
+    async def push(self, *, set_upstream: bool = False) -> None:
+        """Push the current branch to its upstream (plain ``git push``) — a
+        sanctioned mutation (see module docstring). Publishing commits is
+        outward-facing and git has nothing to refuse for a fast-forward
+        push, so the UI must confirm before calling it.
+
+        No force flags, ever, and no refspec arguments: git itself refuses
+        a non-fast-forward push, so remote history can never be rewritten
+        from Grove — which is why the history rewrites refuse commits a
+        remote has already seen. ``set_upstream=True`` publishes a branch
+        that has no upstream yet (``git push --set-upstream origin
+        <branch>``, matching the origin fallback the branch list uses for
+        divergence badges); the UI must confirm that separately. A detached
+        HEAD is refused (there is no branch to push).
+        """
+        branch = await self.current_branch()
+        if branch.endswith("(detached)"):
+            raise GitError(("push",), 1, "refusing to push a detached HEAD")
+        if set_upstream:
+            await self._exec("push", "--set-upstream", "origin", branch)
+        else:
+            await self._exec("push")
 
     async def stash_push(
         self, paths: Sequence[str] | None = None, message: str | None = None
@@ -417,7 +465,8 @@ class GitService:
     async def _assert_unpushed(self, sha: str, operation: str) -> None:
         """History rewrites are restricted to commits no remote has seen —
         rewriting a pushed commit makes the branch diverge from its remote,
-        and Grove has no push/force-push to resolve that."""
+        and Grove's ``push`` is a plain push (no force flags), which could
+        never resolve that."""
         output = await self._run(
             "branch", "--remotes", "--contains", sha, "--format=%(refname:short)"
         )

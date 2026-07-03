@@ -39,6 +39,8 @@ class BranchTreePanel(Vertical):
         ("d", "delete_branch", "Delete"),
         ("r", "rebase", "Rebase onto"),
         ("g", "merge", "Merge"),
+        ("u", "update", "Pull"),
+        ("p", "push", "Push"),
     ]
 
     class BranchSelected(Message):
@@ -348,6 +350,89 @@ class BranchTreePanel(Vertical):
             ),
             on_confirm,
         )
+
+    def action_update(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        current = self._current_branch()
+        if current is None:
+            self.notify("Cannot pull on a detached HEAD", timeout=3)
+            return
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._pull(current)
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Pull {current} from its upstream?\n\n"
+                "Fetches and merges; a conflicting merge is aborted.",
+                title="Pull",
+            ),
+            on_confirm,
+        )
+
+    @work(group="branch-mutate")
+    async def _pull(self, branch: str) -> None:
+        try:
+            output = await self.git.pull()
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="pull")
+            return
+        up_to_date = "Already up to date" in output
+        self.notify("Already up to date" if up_to_date else f"Pulled {branch}", timeout=3)
+        self.app.refresh_all()
+
+    def action_push(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        current = self._current_branch()
+        if current is None:
+            self.notify("Cannot push a detached HEAD", timeout=3)
+            return
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._push(current)
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Push {current} to its upstream?\n\n"
+                "A plain push: git refuses a non-fast-forward.",
+                title="Push",
+            ),
+            on_confirm,
+        )
+
+    @work(group="branch-mutate")
+    async def _push(self, branch: str, *, set_upstream: bool = False) -> None:
+        """Plain push; when git refuses because the branch has no upstream,
+        offer to publish it to origin behind a second confirmation."""
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        try:
+            await self.git.push(set_upstream=set_upstream)
+        except GitError as error:
+            message = error.stderr.strip() or str(error)
+            if not set_upstream and "no upstream branch" in message:
+
+                def on_confirm(confirmed: bool | None) -> None:
+                    if confirmed:
+                        self._push(branch, set_upstream=True)
+
+                self.app.push_screen(
+                    ConfirmModal(
+                        f"{branch} has no upstream branch.\n\n"
+                        f"Publish it to origin as origin/{branch}?",
+                        title="Publish branch",
+                    ),
+                    on_confirm,
+                )
+                return
+            self.notify(message, severity="error", title="push")
+            return
+        self.notify(f"Pushed {branch}", timeout=3)
+        self.app.refresh_all()
 
     @work(group="branch-mutate")
     async def _mutate(
