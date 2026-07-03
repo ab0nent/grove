@@ -227,20 +227,20 @@ shows the status; the settings persist to `~/.config/grove/config.json` (or
 enabled *and* the health check passes — otherwise the keys below report that AI is off.
 
 - **Commit message** — in the commit section under the Local Changes file list, the
-  Generate button (or `ctrl+g`) drafts a message from the diff of the marked files
-  and fills the editor.
+  `[AI] Generate message` button (or `ctrl+g`) drafts a message from the diff of the
+  marked files and fills the editor.
 - **Commit summary** — in the Log tab, `g` on the selected commit (from the commit
-  graph or the details pane) shows a one/two-sentence summary in the details pane
-  (cached per commit).
+  graph or the details pane) shows a one/two-sentence summary in an `[AI] Summary`
+  card below the commit details (cached per commit; its ✕ control closes it).
 - **Working-tree summary** — in Local Changes, `g` summarizes all uncommitted changes
-  as a notification.
+  in an `[AI] Summary` card below the commit section, just like the Log tab's.
 - **Branch name** — in the New Branch / Rename modal, type a short description and press
   `ctrl+g` to turn it into a kebab-case branch name.
 
 While a request is in flight, a one-line progress strip — an `[AI]`-labelled
 indeterminate bar — appears near the affected control (under the Local Changes file
-list, at the bottom of the commit details pane, or inside the branch-name modal) and
-disappears when the response lands.
+list, inside a summary card, or inside the branch-name modal) and disappears when
+the response lands.
 
 Privacy: diffs are sent to the configured address. With the default local address they
 never leave your machine; pointing it at a remote host means your diffs are sent there.

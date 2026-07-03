@@ -40,8 +40,8 @@ class AIProgress(Horizontal):
     }
     """
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, id: str | None = None) -> None:
+        super().__init__(id=id)
         self._token = 0
 
     def compose(self) -> ComposeResult:

@@ -17,6 +17,7 @@ from textual.widgets import DataTable, Static
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
 from grove.widgets.ai_progress import AIProgress
+from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.commit_panel import CommitPanel
 
 STATUS_STYLES = {
@@ -117,8 +118,12 @@ class ChangesListPanel(Vertical):
         panel = CommitPanel()
         panel.display = False
         yield panel
-        # shared by the commit-message draft and the working-tree summary
-        yield AIProgress()
+        # the commit-message draft's strip; the id disambiguates it from the
+        # AIProgress embedded in the summary card below
+        yield AIProgress(id="draft-progress")
+        # the working-tree summary lands here, below the commit section —
+        # mirroring the card under the commit details in the Log tab
+        yield AISummaryCard()
 
     def on_mount(self) -> None:
         self.border_title = "Changes"
@@ -364,7 +369,7 @@ class ChangesListPanel(Vertical):
     async def _generate_message(self, changes: list[WorkingChange]) -> None:
         from grove.ai import AIError
 
-        progress = self.query_one(AIProgress)
+        progress = self.query_one("#draft-progress", AIProgress)
         token = progress.start("[AI] Generating commit message")
         try:
             diff = await self.git.combined_working_diff(changes)

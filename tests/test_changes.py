@@ -399,7 +399,7 @@ async def test_generate_shows_progress_strip_while_waiting(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
         panel = await _changes_panel(app, pilot, 1)
-        strip = panel.query_one(AIProgress)
+        strip = panel.query_one("#draft-progress", AIProgress)
         assert strip.display is False  # hidden until a request is in flight
 
         app.ai_available = True

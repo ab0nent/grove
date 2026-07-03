@@ -72,7 +72,7 @@ class CommitPanel(Vertical):
             )
             yield Button(
                 # \[ — button labels parse markup, a bare [AI] would be eaten as a tag
-                r"\[AI] Generate", id="commit-generate", compact=True,
+                r"\[AI] Generate message", id="commit-generate", compact=True,
                 tooltip="Draft message with AI (ctrl+g)",
             )
 

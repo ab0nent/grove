@@ -13,7 +13,7 @@ from textual.widgets import Static, Tree
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
-from grove.widgets.ai_progress import AIProgress
+from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.diff_screen import CommitDiffScreen
 from grove.widgets.history_screen import FileHistoryScreen
 
@@ -75,10 +75,7 @@ class CommitDetailsPanel(Vertical):
         super().__init__()
         self.git = git
         self._commit: Commit | None = None
-        # AI commit summaries, cached by sha; and the last _render_meta args so a
-        # summary arriving later can trigger a re-render
-        self._summaries: dict[str, str] = {}
-        self._meta_args: tuple[Commit, str, int, list[str], str] | None = None
+        self._summaries: dict[str, str] = {}  # AI commit summaries, cached by sha
 
     def compose(self) -> ComposeResult:
         tree: Tree = Tree("Files", id="files-tree")
@@ -86,7 +83,7 @@ class CommitDetailsPanel(Vertical):
         yield tree
         with VerticalScroll(id="commit-meta-scroll"):
             yield Static(id="commit-meta")
-        yield AIProgress()
+        yield AISummaryCard()
 
     def on_mount(self) -> None:
         self.border_title = "Commit Details"
@@ -128,29 +125,36 @@ class CommitDetailsPanel(Vertical):
         if not self.app.ai_available:
             self.notify("Enable AI in the AI tab first", timeout=3)
             return
-        if self._commit is None or self._commit.sha in self._summaries:
+        if self._commit is None:
+            return
+        cached = self._summaries.get(self._commit.sha)
+        if cached is not None:
+            # already summarized: reopen the card with the cached text, no request
+            card = self.query_one(AISummaryCard)
+            card.show(card.start(self._card_title(self._commit), ""), cached)
             return
         self._summarize(self._commit)
+
+    @staticmethod
+    def _card_title(commit: Commit) -> str:
+        return f"{commit.short_sha} {commit.subject}"
 
     @work(exclusive=True, group="ai-commit-summary")
     async def _summarize(self, commit: Commit) -> None:
         from grove.ai import AIError
 
-        progress = self.query_one(AIProgress)
-        token = progress.start("[AI] Summarizing commit")
+        card = self.query_one(AISummaryCard)
+        token = card.start(self._card_title(commit), "[AI] Summarizing commit")
         try:
             diff = await self.git.commit_diff(commit)
             subject = (await self.git.commit_message(commit.sha)).splitlines()[:1]
             summary = await self.app.ai.summarize_commit(subject[0] if subject else "", diff)
         except (GitError, AIError) as error:
+            card.cancel(token)
             self.notify(str(error), severity="error", title="AI")
             return
-        finally:
-            progress.stop(token)
         self._summaries[commit.sha] = summary
-        # re-render only if this commit is still the one on screen
-        if self._meta_args and self._meta_args[0].sha == commit.sha:
-            self._render_meta(*self._meta_args)
+        card.show(token, summary)
 
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:
@@ -167,7 +171,6 @@ class CommitDetailsPanel(Vertical):
         if not self.query("#files-tree"):
             return  # children not mounted yet, or already unmounted at shutdown
         self._render_files(files)
-        self._meta_args = (commit, message, len(files), branches, current_branch)
         self._render_meta(commit, message, len(files), branches, current_branch)
 
     def _render_files(self, files: list[FileChange]) -> None:
@@ -201,10 +204,6 @@ class CommitDetailsPanel(Vertical):
     ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
-        summary = self._summaries.get(commit.sha)
-        if summary:
-            meta.append("AI: ", style="#c678dd bold")
-            meta.append(f"{summary}\n\n", style="#c678dd italic")
         meta.append(f"{commit.short_sha} ", style="#e5c07b")
         meta.append(f"{commit.author_name} ", style="bold")
         meta.append(f"<{commit.author_email}>\n", style="#56b6c2")

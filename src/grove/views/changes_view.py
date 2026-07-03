@@ -18,7 +18,7 @@ class ChangesView(Horizontal):
                 tooltip="Switch the diff between unified and side-by-side layout"),
         Binding("a", "toggle_annotations", "Annotate",
                 tooltip="Toggle per-line blame annotations (date, author, commit)"),
-        Binding("g", "summarize", "[AI] Summary",
+        Binding("g", "summarize", "[AI] Summarize",
                 tooltip="Summarize the working-tree changes with AI"),
     ]
 
@@ -46,19 +46,20 @@ class ChangesView(Horizontal):
     @work(exclusive=True, group="ai-changes-summary")
     async def _summarize(self, changes) -> None:
         from grove.ai import AIError
-        from grove.widgets.ai_progress import AIProgress
+        from grove.widgets.ai_summary_card import AISummaryCard
 
-        progress = self.query_one(AIProgress)  # the strip under the file list
-        token = progress.start("[AI] Summarizing changes")
+        card = self.query_one(AISummaryCard)  # the card under the commit section
+        count = len(changes)
+        title = f"Uncommitted changes — {count} file{'s' if count != 1 else ''}"
+        token = card.start(title, "[AI] Summarizing changes")
         try:
             diff = await self.git.combined_working_diff(changes)
             summary = await self.app.ai.summarize_changes(diff)
         except (GitError, AIError) as error:
+            card.cancel(token)
             self.notify(str(error), severity="error", title="AI")
             return
-        finally:
-            progress.stop(token)
-        self.notify(summary, title="Working-tree summary", timeout=10)
+        card.show(token, summary)
 
     def __init__(self, git: GitService) -> None:
         super().__init__()
