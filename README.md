@@ -32,7 +32,14 @@ expanded branch folders are preserved, so external commits show up without any
 interaction.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
-chars), or `author:name`. Enter applies the filter, Escape clears it.
+chars), `author:name`, or `code:string` — pickaxe search (`git log -S`) for the
+commits that introduced or removed a string. Enter applies the filter, Escape
+clears it.
+
+Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
+commits that exist only on that ref, the only-in-HEAD count, and the files that
+differ (merge-base `A...B` semantics, like a PR view) — Enter on a file opens its
+range diff.
 
 ## Development
 
@@ -53,7 +60,8 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 
 - Post-M3: per-file diff from Commit Details, auto-refresh, file history (`git log
   --follow`), copy actions, syntax highlighting + intraline word-diff in diffs,
-  unified/side-by-side toggle, blame annotations toggle
+  unified/side-by-side toggle, blame annotations toggle, pickaxe search (`code:`),
+  branch compare (`c`)
 
 Grove stays a read-only viewer by design — no checkout, staging, or other mutating
 actions will be added. Possible future polish: re-truncate on resize, CI status column.

@@ -28,7 +28,10 @@ def group_by_prefix(refs: list[Ref]) -> dict:
 
 
 class BranchTreePanel(Vertical):
-    BINDINGS = [("y", "copy_branch", "Copy name")]
+    BINDINGS = [
+        ("c", "compare", "Compare with HEAD"),
+        ("y", "copy_branch", "Copy name"),
+    ]
 
     class BranchSelected(Message):
         def __init__(self, ref: str) -> None:
@@ -125,3 +128,14 @@ class BranchTreePanel(Vertical):
         if node is not None and node.data:
             self.app.copy_to_clipboard(node.data)
             self.notify(f"Copied {node.data}", timeout=2)
+
+    def action_compare(self) -> None:
+        from grove.widgets.compare_screen import CompareScreen
+
+        node = self.query_one(Tree).cursor_node
+        if node is None or not node.data:
+            return
+        if node.data == "HEAD":
+            self.notify("Select a branch or tag to compare with HEAD", timeout=3)
+            return
+        self.app.push_screen(CompareScreen(self.git, target=node.data))

@@ -68,6 +68,7 @@ class GitService:
         skip: int = 0,
         grep: str | None = None,
         author: str | None = None,
+        pickaxe: str | None = None,
     ) -> list[Commit]:
         args = [
             "log",
@@ -81,8 +82,22 @@ class GitService:
             args += [f"--grep={grep}", "--regexp-ignore-case", "--fixed-strings"]
         if author:
             args += [f"--author={author}", "--regexp-ignore-case"]
+        if pickaxe:
+            args.append(f"-S{pickaxe}")  # commits that add/remove this string
         output = await self._run(*args, ref, "--")
         return parse_log(output)
+
+    async def diff_range_files(self, base: str, target: str) -> list[FileChange]:
+        """Files that differ between merge-base(base, target) and target — PR semantics."""
+        output = await self._run(
+            "diff", "--no-color", "-M", "-z", "--name-status", f"{base}...{target}"
+        )
+        return parse_name_status(output)
+
+    async def diff_range(self, base: str, target: str, path: str) -> str:
+        return await self._run(
+            "diff", "--no-color", "-M", f"{base}...{target}", "--", path
+        )
 
     async def blame(self, path: str, rev: str | None = None) -> dict[int, BlameLine]:
         """Per-line last-touching commit; *rev* = None blames the working tree copy."""

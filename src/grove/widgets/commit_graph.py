@@ -22,15 +22,17 @@ LOAD_MORE_THRESHOLD = 40
 
 @dataclass(frozen=True, slots=True)
 class LogFilter:
-    """Parsed search query: ``author:name``, a bare hash, or free text."""
+    """Parsed search query: ``author:name``, ``code:string`` (pickaxe), a bare hash,
+    or free text."""
 
     grep: str | None = None
     author: str | None = None
     sha: str | None = None
+    pickaxe: str | None = None
 
     @property
     def active(self) -> bool:
-        return bool(self.grep or self.author or self.sha)
+        return bool(self.grep or self.author or self.sha or self.pickaxe)
 
     @classmethod
     def parse(cls, query: str) -> LogFilter:
@@ -39,6 +41,8 @@ class LogFilter:
             return cls()
         if query.lower().startswith("author:"):
             return cls(author=query[len("author:"):].strip())
+        if query.lower().startswith("code:"):
+            return cls(pickaxe=query[len("code:"):].strip())
         if re.fullmatch(r"[0-9a-fA-F]{6,40}", query):
             return cls(sha=query)
         return cls(grep=query)
@@ -112,7 +116,10 @@ class CommitGraphPanel(Vertical):
         self._restore_sha: str | None = None
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="Text, hash, or author:name — Enter to filter", id="log-search")
+        yield Input(
+            placeholder="Text, hash, author:name, or code:string — Enter to filter",
+            id="log-search",
+        )
         yield DataTable(cursor_type="row", zebra_stripes=False)
 
     def on_mount(self) -> None:
@@ -164,6 +171,7 @@ class CommitGraphPanel(Vertical):
                     skip=self._skip,
                     grep=self._filter.grep,
                     author=self._filter.author,
+                    pickaxe=self._filter.pickaxe,
                 )
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git log")
