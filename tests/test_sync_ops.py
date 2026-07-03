@@ -161,6 +161,46 @@ async def test_readonly_guard_blocks_sync_commands(repo):
             await service._run(*args)
 
 
+# --- fetch --prune ---
+
+
+async def test_fetch_prune_drops_deleted_remote_branch(repo):
+    origin = make_origin(repo)
+    # publish a branch, then let the local repo learn about it
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "push", "--set-upstream", "origin", "topic")
+    git(repo, "checkout", "main")
+    service = GitService(repo)
+    assert any(r.name == "origin/topic" for r in await service.refs())
+    # delete it on the remote out-of-band (directly in the bare repo, so the
+    # local tracking ref stays stale — pushing the delete would prune it here)
+    git(origin, "update-ref", "-d", "refs/heads/topic")
+    assert any(r.name == "origin/topic" for r in await service.refs())
+    await service.fetch_prune()
+    assert not any(r.name == "origin/topic" for r in await service.refs())
+
+
+async def test_fetch_prune_updates_tracking_ref(repo):
+    origin = make_origin(repo)
+    # advance origin/main from a second clone so the local repo is behind on refs/remotes
+    clone = repo.parent / f"{repo.name}-clone"
+    git(repo, "clone", str(origin), str(clone))
+    commit_file(clone, "n.txt", "new\n", "remote work")
+    git(clone, "push", "origin", "main")
+    ahead = rev(clone)
+    service = GitService(repo)
+    assert rev(repo, "origin/main") != ahead  # tracking ref still stale
+    await service.fetch_prune()
+    assert rev(repo, "origin/main") == ahead
+
+
+async def test_fetch_prune_works_on_detached_head(repo):
+    make_origin(repo)
+    git(repo, "checkout", "--detach")
+    await GitService(repo).fetch_prune()  # fetch needs no branch; must not raise
+
+
 # --- UI flows ---
 
 
@@ -222,3 +262,35 @@ async def test_push_publish_flow_needs_second_confirmation(repo):
         )
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: rev(origin, "topic") == rev(repo))
+
+
+async def test_fetch_confirm_flow_invokes_prune(repo):
+    """The tree's `f` key confirms, then calls the sanctioned ``fetch_prune``.
+
+    We assert the wiring (confirm → invoke) rather than the on-disk prune
+    outcome: whether ``git fetch --prune`` actually drops a stale ref races
+    against git's own ref packing when other git reads run concurrently (as
+    they do while the Log screen redraws under the test pilot), so the prune
+    result is git's behavior, covered deterministically by
+    ``test_fetch_prune_drops_deleted_remote_branch`` at the service layer.
+    """
+    make_origin(repo)
+    calls: list[bool] = []
+    app = GroveApp(repo)
+    original = GitService.fetch_prune
+
+    async def spy(self):
+        calls.append(True)
+        return await original(self)
+
+    GitService.fetch_prune = spy
+    try:
+        async with app.run_test(size=(160, 48)) as pilot:
+            await pilot.pause(0.3)
+            await _focused_tree(app, pilot)
+            await pilot.press("f")
+            assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+            await pilot.press("enter")
+            assert await _wait_for(pilot, lambda: bool(calls))
+    finally:
+        GitService.fetch_prune = original

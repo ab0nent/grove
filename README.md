@@ -8,7 +8,8 @@ merge a branch into the current one), the
 stash, per-file housekeeping of local changes (add to VCS / untrack / delete
 untracked / rollback), committing local changes, history editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
-squash), and remote sync of the current branch with its upstream (pull / push).**
+squash), and remote sync of the current branch with its upstream (pull / push /
+fetch–prune).**
 It never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
@@ -17,7 +18,7 @@ mutation is its own dedicated method (`switch_branch`, `create_branch`,
 `delete_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
 `rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
-`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`) that runs plain git
+`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `fetch_prune`) that runs plain git
 with no force
 flags, so git
 itself refuses to clobber conflicting uncommitted changes; every method is also
@@ -38,7 +39,8 @@ remote history can't be rewritten from Grove.
 The operations git has nothing (or nothing complete) to refuse for — stash
 deletion, deleting untracked files, rolling back changes, undoing a commit,
 force-deleting an unmerged branch, rebasing, merging, cherry-picking,
-reverting, pulling, and pushing —
+reverting, pulling, pushing, and fetch–prune (which only refreshes
+remote-tracking refs) —
 require confirmation
 in the UI (selective unstash adds its
 own guard, since `git restore` would overwrite silently); edit message, change date,
@@ -128,7 +130,11 @@ conflicting merge is aborted outright rather than leaving the repo mid-merge);
 conflicting pull is aborted outright like a merge); `p` pushes the current branch to
 its upstream after a confirmation prompt (plain `git push` — git refuses a
 non-fast-forward, and there is no force-push; when the branch has no upstream yet, a
-second confirmation offers to publish it as `origin/<branch>`).
+second confirmation offers to publish it as `origin/<branch>`); `f` fetches from
+origin and prunes deleted remote branches after a confirmation prompt (plain
+`git fetch --prune` — it only refreshes remote-tracking refs, never touching your
+working tree, index, or local branches, so remotely-deleted branches disappear from
+the tree on the next auto-refresh).
 The log follows a rename when it was filtered on the old name; if the
 branch the log is filtered on disappears (renamed or deleted, in Grove or outside),
 the log falls back to HEAD instead of erroring.
@@ -248,15 +254,15 @@ client, also no Textual imports); `src/grove/config.py` persists user settings; 
   commits at the tip of the current branch), branch management in the tree (`n` new
   branch from the selected ref, `m` rename, `d` delete with confirmation, `r` rebase
   the current branch onto the selected one, `g` merge the selected branch into the
-  current one), remote sync of the current branch (`u` pull, `p` push — plain
-  push/pull only, with confirmation; publishing a branch with no upstream takes a
-  second confirmation)
+  current one), remote sync of the current branch (`u` pull, `p` push, `f`
+  fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
+  with no upstream takes a second confirmation)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
 housekeeping, committing, history editing on the current branch, and remote sync of
-the current branch with its upstream (plain pull and push — no force-push, tag or
-refspec pushes, or remote management), Grove stays a read-only viewer
+the current branch with its upstream (plain pull, push, and fetch–prune — no
+force-push, tag or refspec pushes, or remote management), Grove stays a read-only viewer
 by design — no general staging (index manipulation) or other
 mutating actions will be added.
 Possible future polish: CI status column.

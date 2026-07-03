@@ -9,7 +9,7 @@ per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 (``commit_changes``), history editing on the current branch
 (``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
 ``amend_date``, ``squash_commits``), and remote sync of the current branch
-with its upstream (``pull``, ``push``).
+with its upstream (``pull``, ``push``, ``fetch_prune``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -262,6 +262,27 @@ class GitService:
             await self._exec("push", "--set-upstream", "origin", branch)
         else:
             await self._exec("push")
+
+    async def fetch_prune(self) -> str:
+        """Update remote-tracking refs and drop the ones whose upstream
+        branch is gone (plain ``git fetch --prune``) — a sanctioned mutation
+        (see module docstring).
+
+        This is the most contained write Grove makes: it only ever touches
+        ``refs/remotes/*``, never the working tree, index, local branches, or
+        HEAD, so there is nothing git could clobber and nothing local to lose
+        — ``--prune`` removes only stale remote-tracking refs, which git can
+        refetch. But it does write refs and reaches the network, so like
+        ``pull``/``push`` the UI must confirm before calling it.
+
+        No repository or refspec arguments: git fetches the current branch's
+        configured remote (origin by default) and prunes only that remote's
+        tracking refs. Fetch works fine on a detached HEAD, so nothing is
+        refused here. Git writes its progress and ``[deleted]`` lines to
+        stderr, so stdout is usually empty; the caller relies on auto-refresh
+        to reflect the pruned branches.
+        """
+        return await self._exec("fetch", "--prune")
 
     async def stash_push(
         self, paths: Sequence[str] | None = None, message: str | None = None

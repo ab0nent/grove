@@ -41,6 +41,7 @@ class BranchTreePanel(Vertical):
         ("g", "merge", "Merge"),
         ("u", "update", "Pull"),
         ("p", "push", "Push"),
+        ("f", "fetch", "Fetch/prune"),
     ]
 
     class BranchSelected(Message):
@@ -433,6 +434,26 @@ class BranchTreePanel(Vertical):
             return
         self.notify(f"Pushed {branch}", timeout=3)
         self.app.refresh_all()
+
+    def action_fetch(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    self.git.fetch_prune,
+                    "Fetched and pruned",
+                    "fetch",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Fetch from origin and prune deleted remote branches?\n\n"
+                "Updates remote-tracking refs only — nothing local is touched.",
+                title="Fetch",
+            ),
+            on_confirm,
+        )
 
     @work(group="branch-mutate")
     async def _mutate(
