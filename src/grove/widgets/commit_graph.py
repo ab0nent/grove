@@ -18,6 +18,9 @@ from grove.git.service import GitError, GitService
 
 CHUNK_SIZE = 300
 LOAD_MORE_THRESHOLD = 40
+GRAPH_MAX_COLUMNS = 24
+"""Rendered cap for the lane graph; merge-heavy repos can exceed 50 lanes,
+which would crush the subject column. Clipped lanes are marked with »."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +81,11 @@ def render_graph_cell(row: GraphRow) -> Text:
         else:
             char = " "
         text.append(char, style=color)
+    if row.width > GRAPH_MAX_COLUMNS:
+        text.truncate(GRAPH_MAX_COLUMNS - 2)
+        text.append("»", style="dim")
+        if row.lane >= GRAPH_MAX_COLUMNS - 2:
+            text.append("●", style=lane_color(row.lane))
     return text
 
 
@@ -252,6 +260,7 @@ class CommitGraphPanel(Vertical):
         """Fit Subject into the remaining table width so Author and Date stay visible."""
         table = self.query_one(DataTable)
         graph = max((r.width for r in [*self._rows, *new_rows]), default=1)
+        graph = min(graph, GRAPH_MAX_COLUMNS)
         author = max((len(r.commit.author_name) for r in [*self._rows, *new_rows]), default=10)
         date = 17
         padding = 4 * 2 * table.cell_padding + 2  # 4 columns + scrollbar

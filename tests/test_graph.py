@@ -78,6 +78,26 @@ def test_chunked_feed_matches_single_feed():
     assert single == chunked
 
 
+def test_wide_graphs_are_capped_in_rendering():
+    from grove.widgets.commit_graph import GRAPH_MAX_COLUMNS, render_graph_cell
+
+    # 40 independent roots → 40 lanes; the last tip's node sits at lane 39
+    tips = [commit(f"t{i}", f"r{i}") for i in range(40)]
+    roots = [commit(f"r{i}") for i in range(40)]
+    rows = GraphBuilder().add(tips + roots)
+    wide = rows[39]
+    assert wide.lane == 39
+    cell = render_graph_cell(wide)
+    assert len(cell.plain) <= GRAPH_MAX_COLUMNS
+    assert "»" in cell.plain
+    assert cell.plain.endswith("●")  # clipped node stays visible
+    # root r0: node at lane 0, but 39 other lanes still active → clipped, no dot suffix
+    narrow = render_graph_cell(rows[40])
+    assert rows[40].lane == 0 and rows[40].width == 40
+    assert narrow.plain.endswith("»")
+    assert narrow.plain.startswith("●")
+
+
 def test_lane_is_freed_and_reused_after_close():
     rows = GraphBuilder().add(
         [
