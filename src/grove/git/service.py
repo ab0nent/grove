@@ -1,7 +1,8 @@
 """Async wrapper around the git CLI.
 
 Grove is a read-only git viewer with a small set of sanctioned mutations:
-switching branches (``switch_branch``), the stash lifecycle
+branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
+``rename_branch``, ``rebase_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 ``delete_files``, ``rollback_files``), committing local changes
@@ -108,6 +109,89 @@ class GitService:
         changes that would conflict.
         """
         await self._exec("switch", branch)
+
+    async def create_branch(self, name: str, start_point: str | None = None) -> None:
+        """Create branch *name* at *start_point* (HEAD when omitted) and check
+        it out (plain ``git switch --create``) — a sanctioned mutation (see
+        module docstring).
+
+        No force flags: git itself refuses an existing or invalid name, and
+        refuses the checkout when uncommitted changes would conflict with
+        *start_point*. Creating a branch destroys nothing, so the name prompt
+        in ``BranchNameModal`` is the only confirmation.
+        """
+        if not name.strip():
+            raise GitError(
+                ("switch", "--create"), 1, "refusing to create a branch with an empty name"
+            )
+        args = ["switch", "--create", name]
+        if start_point:
+            args.append(start_point)
+        await self._exec(*args)
+
+    async def delete_branch(self, name: str, *, force: bool = False) -> None:
+        """Delete local branch *name* — a sanctioned mutation (see module
+        docstring). The UI must confirm before calling it.
+
+        Plain ``git branch --delete``: git itself refuses the checked-out
+        branch and, without *force*, any branch not fully merged into HEAD.
+        ``force=True`` (``-D``) discards an unmerged ref outright — like
+        ``stash_drop`` git has nothing left to refuse, so the UI must confirm
+        a second time before forcing (the commits stay reachable through the
+        reflog until it expires).
+        """
+        args = ["branch", "--delete"]
+        if force:
+            args.append("--force")
+        await self._exec(*args, name)
+
+    async def rename_branch(self, old: str, new: str) -> None:
+        """Rename local branch *old* to *new* (plain ``git branch --move``) —
+        a sanctioned mutation (see module docstring).
+
+        No force flag: git itself refuses when *new* already exists or is not
+        a valid branch name. A rename moves a ref label without touching
+        commits, index, or working tree, so the name prompt in
+        ``BranchNameModal`` is the only confirmation.
+        """
+        if not new.strip():
+            raise GitError(
+                ("branch", "--move"), 1, "refusing to rename to an empty branch name"
+            )
+        await self._exec("branch", "--move", old, new)
+
+    async def rebase_branch(self, onto: str) -> None:
+        """Rebase the current branch onto *onto* (plain ``git rebase``) — a
+        sanctioned mutation (see module docstring), and a history rewrite git
+        has nothing to refuse, so the UI must confirm before calling it.
+
+        Like the other history rewrites it refuses when any commit being
+        rewritten (``onto..HEAD``) is already on a remote branch — Grove has
+        no push to reconcile the divergence. A detached HEAD is refused
+        (there is no branch to move). No force flags beyond that: git itself
+        refuses a dirty working tree. A conflicting rebase is aborted
+        outright — Grove has no conflict-resolution UI, so the repo is never
+        left mid-rebase.
+        """
+        if (await self.current_branch()).endswith("(detached)"):
+            raise GitError(("rebase",), 1, "refusing to rebase a detached HEAD")
+        rewritten = (await self._run("rev-list", f"{onto}..HEAD")).split()
+        local_only = set(
+            (await self._run("rev-list", f"{onto}..HEAD", "--not", "--remotes")).split()
+        )
+        pushed = [sha[:8] for sha in rewritten if sha not in local_only]
+        if pushed:
+            raise GitError(
+                ("rebase",), 1,
+                "refusing to rebase: commits already on a remote branch would be rewritten: "
+                + ", ".join(pushed),
+            )
+        try:
+            await self._exec("rebase", onto)
+        except GitError:
+            with contextlib.suppress(GitError):
+                await self._exec("rebase", "--abort")
+            raise
 
     async def stash_push(
         self, paths: Sequence[str] | None = None, message: str | None = None
@@ -645,6 +729,14 @@ class GitService:
         )
         ahead, behind = output.split()
         return int(ahead), int(behind)
+
+    async def ref_exists(self, ref: str) -> bool:
+        """Does *ref* still resolve to a commit? Used by the log pane to drop
+        a stale branch filter after the branch is renamed or deleted."""
+        output = await self._run(
+            "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", ok_returncodes=(0, 1)
+        )
+        return bool(output.strip())
 
     async def commit_message(self, sha: str) -> str:
         return (await self._run("show", "-s", "--format=%B", sha)).strip()

@@ -2,7 +2,8 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is read-only, with sanctioned exceptions in five areas: branch checkout, the
+**Grove is read-only, with sanctioned exceptions in six areas: branch management
+(checkout / create / delete / rename / rebase the current branch onto another), the
 stash, per-file housekeeping of local changes (add to VCS / untrack / delete
 untracked / rollback), committing local changes, and history editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
@@ -10,7 +11,8 @@ squash).** It never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
-mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
+mutation is its own dedicated method (`switch_branch`, `create_branch`,
+`delete_branch`, `rename_branch`, `rebase_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
 `rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
 `amend_message`, `amend_date`, `squash_commits`) that runs plain git with no force
@@ -20,17 +22,21 @@ restricted to the file statuses it applies to (add-to-VCS, for example, refuses 
 git already tracks, so it can never stage edits to known files; deletion refuses
 tracked paths; commit refuses conflicted paths and empty messages, and always commits
 an explicit list of files via `git commit --only`, so there is still no general
-staging area). History rewrites are confined to unpushed commits at the tip of the
+staging area). History rewrites are confined to unpushed commits of the
 current branch: undo/reword/redate work on HEAD only, squash on the contiguous run
-ending at HEAD, and all of them refuse commits that are already on a remote branch
-(there is no push to reconcile the divergence) as well as merge commits. A conflicting
-cherry-pick or revert is aborted outright, so the repo is never left mid-sequence.
+ending at HEAD, rebase replays the current branch's unpushed run onto the chosen
+branch, and all of them refuse commits that are already on a remote branch
+(there is no push to reconcile the divergence); undo and squash refuse merge commits
+too. A conflicting
+cherry-pick, revert, or rebase is aborted outright, so the repo is never left
+mid-sequence.
 The destructive operations git has nothing to refuse for — stash
-deletion, deleting untracked files, rolling back changes, and undoing a commit —
+deletion, deleting untracked files, rolling back changes, undoing a commit,
+force-deleting an unmerged branch, and rebasing —
 require confirmation
 in the UI (selective unstash adds its
 own guard, since `git restore` would overwrite silently); edit message, change date,
-and squash use their input modal as the confirmation.
+squash, new branch, and rename use their input modal as the confirmation.
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -69,8 +75,19 @@ commits that introduced or removed a string. The filter applies as you type
 (debounced); Enter applies it immediately and moves focus to the results, Escape
 clears it.
 
-Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
-if uncommitted changes conflict; remote branches and tags are not checkout-able).
+Branch management in the tree: `o` on a local branch checks it out (`git switch` —
+fails safely if uncommitted changes conflict; remote branches and tags are not
+checkout-able); `n` creates a branch from the selected ref (or from HEAD when the
+HEAD row is selected) and checks it out, prompting for a name; `m` renames a local
+branch (the prompt is prefilled with the old name); `d` deletes a local branch after
+a confirmation prompt (`git branch -d` — when the branch is not fully merged, a
+second confirmation offers force-delete; the checked-out branch is refused); `r`
+rebases the current branch onto the selected local or remote branch after a
+confirmation prompt (refused if any commit that would be rewritten is already on a
+remote; a conflicting rebase is aborted outright rather than leaving the repo
+mid-rebase). The log follows a rename when it was filtered on the old name; if the
+branch the log is filtered on disappears (renamed or deleted, in Grove or outside),
+the log falls back to HEAD instead of erroring.
 
 In Local Changes, per-file housekeeping actions work on the `space`-marked files if
 any are marked, otherwise the file under the cursor — and each action only touches
@@ -152,13 +169,14 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   marked files, or everything-but-untracked when none are marked; message required),
   history editing in the Log tab (`p` cherry-pick, `r` revert, `z` undo commit,
   `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
-  commits at the tip of the current branch)
+  commits at the tip of the current branch), branch management in the tree (`n` new
+  branch from the selected ref, `m` rename, `d` delete with confirmation, `r` rebase
+  the current branch onto the selected one)
 
-Apart from branch checkout, the stash lifecycle, per-file local-changes
+Apart from branch management (checkout / create / delete / rename / rebase the
+current branch onto another), the stash lifecycle, per-file local-changes
 housekeeping, committing, and history editing on the current branch, Grove stays a
 read-only viewer
-by design — no general staging (index manipulation), pushing, multi-commit rebasing,
-or other
+by design — no general staging (index manipulation), pushing, or other
 mutating actions will be added.
-Possible future polish: CI status column, checkout of remote branches (creating a
-local tracking branch).
+Possible future polish: CI status column.

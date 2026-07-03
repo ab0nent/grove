@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -32,6 +34,10 @@ class BranchTreePanel(Vertical):
     BINDINGS = [
         ("c", "compare", "Compare with HEAD"),
         ("o", "checkout", "Checkout"),
+        ("n", "new_branch", "New branch"),
+        ("m", "rename_branch", "Rename"),
+        ("d", "delete_branch", "Delete"),
+        ("r", "rebase", "Rebase onto"),
     ]
 
     class BranchSelected(Message):
@@ -173,3 +179,157 @@ class BranchTreePanel(Vertical):
             self.notify("Select a branch or tag to compare with HEAD", timeout=3)
             return
         self.app.push_screen(CompareScreen(self.git, target=node.data))
+
+    # --- branch management: the sanctioned mutations reachable from this panel ---
+
+    def _selected_ref(self) -> Ref | None:
+        node = self.query_one(Tree).cursor_node
+        name = node.data if node is not None else None
+        if not name or name == "HEAD":
+            return None
+        return next((r for r in self._refs if r.name == name), None)
+
+    def action_new_branch(self) -> None:
+        from grove.widgets.branch_modal import BranchNameModal
+
+        ref = self._selected_ref()
+        start = ref.name if ref else None  # HEAD row, folder, or no selection → from HEAD
+
+        def on_name(name: str | None) -> None:
+            if name:
+                self._mutate(
+                    lambda: self.git.create_branch(name, start),
+                    f"Created and checked out {name}",
+                    "new branch",
+                )
+
+        self.app.push_screen(
+            BranchNameModal(f"New branch from {start or 'HEAD'}:", title="New Branch"),
+            on_name,
+        )
+
+    def action_rename_branch(self) -> None:
+        from grove.widgets.branch_modal import BranchNameModal
+
+        ref = self._selected_ref()
+        if ref is None or ref.kind != "local":
+            self.notify("Select a local branch to rename", timeout=3)
+            return
+
+        def on_name(name: str | None) -> None:
+            if name and name != ref.name:
+                self._mutate(
+                    lambda: self.git.rename_branch(ref.name, name),
+                    f"Renamed {ref.name} to {name}",
+                    "rename branch",
+                    # retarget the log: it may be filtered on the old name
+                    on_success=lambda: self.post_message(self.BranchSelected(name)),
+                )
+
+        self.app.push_screen(
+            BranchNameModal(
+                f"Rename branch {ref.name} to:", initial=ref.name, title="Rename Branch"
+            ),
+            on_name,
+        )
+
+    def action_delete_branch(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        ref = self._selected_ref()
+        if ref is None or ref.kind != "local":
+            self.notify("Select a local branch to delete", timeout=3)
+            return
+        if ref.is_head:
+            self.notify("Cannot delete the checked-out branch", timeout=3)
+            return
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._delete(ref.name)
+
+        self.app.push_screen(
+            ConfirmModal(f"Delete branch {ref.name}?", title="Delete branch"), on_confirm
+        )
+
+    @work(group="branch-mutate")
+    async def _delete(self, name: str, *, force: bool = False) -> None:
+        """Delete via plain ``-d``; when git refuses an unmerged branch, offer
+        force-delete behind a second confirmation instead of failing flat."""
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        try:
+            await self.git.delete_branch(name, force=force)
+        except GitError as error:
+            message = error.stderr.strip() or str(error)
+            if not force and "not fully merged" in message:
+
+                def on_confirm(confirmed: bool | None) -> None:
+                    if confirmed:
+                        self._delete(name, force=True)
+
+                self.app.push_screen(
+                    ConfirmModal(
+                        f"{name} is not fully merged into HEAD.\n\n"
+                        "Force-delete it anyway? Its commits stay reachable through "
+                        "the reflog until it expires.",
+                        title="Force delete",
+                    ),
+                    on_confirm,
+                )
+                return
+            self.notify(message, severity="error", title="delete branch")
+            return
+        self.notify(f"Deleted branch {name}", timeout=3)
+        self.app.refresh_all()
+
+    def action_rebase(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        ref = self._selected_ref()
+        if ref is None or ref.kind == "tag":
+            self.notify("Select a branch to rebase the current branch onto", timeout=3)
+            return
+        if ref.kind == "local" and ref.is_head:
+            self.notify(f"Already on {ref.name}", timeout=3)
+            return
+        current = self._current_branch()
+        if current is None:
+            self.notify("Cannot rebase a detached HEAD", timeout=3)
+            return
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.rebase_branch(ref.name),
+                    f"Rebased {current} onto {ref.name}",
+                    "rebase",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Rebase {current} onto {ref.name}?\n\n"
+                f"Rewrites the unpushed commits of {current}; "
+                "a conflicting rebase is aborted.",
+                title="Rebase",
+            ),
+            on_confirm,
+        )
+
+    @work(group="branch-mutate")
+    async def _mutate(
+        self,
+        action: Callable[[], Awaitable[None]],
+        done: str,
+        title: str,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
+        try:
+            await action()
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title=title)
+            return
+        self.notify(done, timeout=3)
+        if on_success is not None:
+            on_success()
+        self.app.refresh_all()  # refs (and possibly HEAD) changed: reload everything now

@@ -196,6 +196,15 @@ class CommitGraphPanel(Vertical):
                     pickaxe=self._filter.pickaxe,
                 )
         except GitError as error:
+            failed_ref = self._ref
+            if failed_ref != "HEAD" and not await self.git.ref_exists(failed_ref):
+                # the filtered branch was renamed or deleted (in Grove or
+                # outside): drop the stale filter instead of erroring on
+                # every refresh
+                if self._ref == failed_ref:  # nothing retargeted the log meanwhile
+                    self.notify(f"{failed_ref} no longer exists — showing HEAD", timeout=3)
+                    self.set_ref("HEAD")
+                return
             self.notify(error.stderr.strip() or str(error), severity="error", title="git log")
             self._exhausted = True
             return
