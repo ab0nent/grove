@@ -2,7 +2,9 @@
 
 Unstash lives here: `u` applies the whole stash (or, with the files table
 focused, restores just the selected files into the working tree), `p` pops,
-`x` deletes the stash after a confirmation modal.
+`x` deletes the stash after a confirmation modal. When AI is enabled and
+healthy, `g` summarizes the selected stash's diff in an ``AISummaryCard``
+below the files pane (cached per stash sha, like the commit summary).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from textual.widgets import DataTable, Static
 
 from grove.git.models import FileChange, StashEntry
 from grove.git.service import GitError, GitService
+from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.compare_screen import RangeDiffScreen, render_file
 from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.files_table import FilesTable
@@ -34,6 +37,8 @@ class StashView(Horizontal):
                 tooltip="Mark files to unstash individually with u"),
         Binding("d", "open_diff", "Diff",
                 tooltip="Open the selected file's stash diff in a modal"),
+        Binding("g", "summarize", "[AI] Summarize",
+                tooltip="Summarize the selected stash's changes with AI"),
     ]
 
     def __init__(self, git: GitService) -> None:
@@ -43,6 +48,7 @@ class StashView(Horizontal):
         self._files: list[FileChange] = []
         self._current: StashEntry | None = None
         self._selected_files: set[str] = set()
+        self._summaries: dict[str, str] = {}  # AI stash summaries, cached by sha
 
     def compose(self) -> ComposeResult:
         stashes: DataTable = DataTable(cursor_type="row", id="stash-list")
@@ -50,6 +56,7 @@ class StashView(Horizontal):
         with Vertical(id="stash-files-side"):
             yield Static(id="stash-files-header")
             yield FilesTable(cursor_type="row", show_header=False, id="stash-files")
+            yield AISummaryCard()
 
     def on_mount(self) -> None:
         table = self.query_one("#stash-list", DataTable)
@@ -174,6 +181,45 @@ class StashView(Horizontal):
         self._update_files_header()
         if row < len(self._files) - 1:  # advance for fast marking
             files.move_cursor(row=row + 1, animate=False)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "summarize" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
+
+    def action_summarize(self) -> None:
+        if not self.app.ai_available:
+            self.notify("Enable AI in the AI tab first", timeout=3)
+            return
+        if self._current is None:
+            return
+        cached = self._summaries.get(self._current.sha)
+        if cached is not None:
+            # already summarized: reopen the card with the cached text, no request
+            card = self.query_one(AISummaryCard)
+            card.show(card.start(self._card_title(self._current), ""), cached)
+            return
+        self._summarize(self._current)
+
+    @staticmethod
+    def _card_title(entry: StashEntry) -> str:
+        return f"{entry.ref} {entry.message}"
+
+    @work(exclusive=True, group="ai-stash-summary")
+    async def _summarize(self, entry: StashEntry) -> None:
+        from grove.ai import AIError
+
+        card = self.query_one(AISummaryCard)
+        token = card.start(self._card_title(entry), "[AI] Summarizing stash")
+        try:
+            diff = await self.git.stash_diff(entry)
+            summary = await self.app.ai.summarize_changes(diff)
+        except (GitError, AIError) as error:
+            card.cancel(token)
+            self.notify(str(error), severity="error", title="AI")
+            return
+        self._summaries[entry.sha] = summary
+        card.show(token, summary)
 
     def action_unstash(self) -> None:
         if self._current is None:

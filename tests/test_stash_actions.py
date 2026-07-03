@@ -263,3 +263,36 @@ async def test_stash_delete_confirms_and_cancels(repo):
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: stash_table.row_count == 0)
         assert await service.stashes() == []
+
+
+async def test_stash_modal_ai_generate_drafts_message(repo):
+    """ctrl+g in the stash modal drafts a message from the diff of the files being
+    stashed; the user still confirms, and escape cancels without stashing."""
+    from textual.widgets import Input
+
+    make_dirty(repo)
+    service = GitService(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        table = app.query_one(ChangesListPanel).query_one(DataTable)
+        assert await _wait_for(pilot, lambda: table.row_count == 2)
+
+        app.ai_available = True
+
+        async def summarize(diff: str) -> str:
+            assert "edited" in diff  # the diff of the files about to be stashed
+            return "Edits a.txt and adds new.txt."
+
+        app.ai.summarize_changes = summarize
+        await pilot.press("s")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, StashModal))
+        modal = app.screen
+        await pilot.press("ctrl+g")
+        assert await _wait_for(pilot, lambda: modal.query_one(Input).value != "")
+        assert modal.query_one(Input).value == "Edits a.txt and adds new.txt."
+
+        await pilot.press("escape")  # drafted only — cancel stashes nothing
+        await pilot.pause(0.2)
+        assert await service.stashes() == []

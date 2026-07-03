@@ -14,6 +14,8 @@ from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
+
+
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
 from grove.widgets.ai_progress import AIProgress
@@ -417,7 +419,9 @@ class ChangesListPanel(Vertical):
         count = len(self._selected) or len(self._changes)
         scope = "selected" if self._selected else "changed"
         summary = f"Stash {count} {scope} file{'s' if count != 1 else ''}"
-        self.app.push_screen(StashModal(summary), self._on_stash_message)
+        # the files about to be stashed, so the modal's [AI] Generate can diff them
+        targets = [c for c in self._changes if not self._selected or c.path in self._selected]
+        self.app.push_screen(StashModal(summary, changes=targets), self._on_stash_message)
 
     def _on_stash_message(self, message: str | None) -> None:
         if message is None:

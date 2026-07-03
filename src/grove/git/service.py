@@ -795,6 +795,18 @@ class GitService:
             )
         return await self._run("diff-tree", "-p", "--root", "--no-color", commit.sha)
 
+    async def stash_diff(self, entry: StashEntry) -> str:
+        """Whole-stash unified diff vs the commit it was stashed on, plus the files
+        untracked at stash time (they live on the stash's third parent, outside the
+        ``ref^..ref`` range). Read-only — the AI layer uses this to summarize a stash."""
+        diff = await self._run("diff", "--no-color", "-M", f"{entry.ref}^", entry.ref)
+        try:
+            sha = (await self._run("rev-parse", f"{entry.ref}^3")).strip()
+        except GitError:
+            return diff  # stash was made without untracked files
+        untracked = await self._run("diff-tree", "-p", "--root", "--no-color", sha)
+        return "\n".join(part for part in (diff, untracked) if part.strip())
+
     async def combined_working_diff(self, changes: list[WorkingChange]) -> str:
         """Concatenated working-tree diff over a set of changes (reusing ``diff_file``'s
         per-change semantics, including the ``--no-index`` path for untracked files).

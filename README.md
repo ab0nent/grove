@@ -178,7 +178,8 @@ conflicted files are refused. The new commit shows up in the Log tab immediately
 Commit and Push runs the same commit, then the usual push confirmation prompt.
 
 Stash: in Local Changes, `s` stashes the marked files (or everything, untracked
-included, if none are marked) after prompting for an optional message — with the
+included, if none are marked) after prompting for an optional message (with AI
+enabled, `ctrl+g` in the prompt drafts one from the diff, see AI assist) — with the
 default marks that means tracked changes; mark untracked files to sweep them in. In the Stash tab, `u` on the stash list applies the
 stash (keeping it), `p` pops it (apply + drop), and `x` deletes it after a
 confirmation prompt (the stashed changes are discarded); `space` marks files in the
@@ -239,13 +240,18 @@ otherwise the keys below report that AI is off.
   card below the commit details (cached per commit; its ✕ control closes it).
 - **Working-tree summary** — in Local Changes, `g` summarizes all uncommitted changes
   in an `[AI] Summary` card below the commit section, just like the Log tab's.
+- **Stash summary** — in the Stash tab, `g` summarizes the selected stash (including
+  files untracked at stash time) in an `[AI] Summary` card below its file list
+  (cached per stash).
+- **Stash message** — in the stash modal, `ctrl+g` drafts the stash message from the
+  diff of the files about to be stashed; you still edit and confirm it.
 - **Branch name** — in the New Branch / Rename modal, type a short description and press
   `ctrl+g` to turn it into a kebab-case branch name.
 
 While a request is in flight, a one-line progress strip — an `[AI]`-labelled
 indeterminate bar — appears near the affected control (under the Local Changes file
-list, inside a summary card, or inside the branch-name modal) and disappears when
-the response lands.
+list, inside a summary card, or inside the branch-name or stash modal) and disappears
+when the response lands.
 
 Privacy: diffs are sent to the configured address. With the default local address they
 never leave your machine; pointing it at a remote host means your diffs are sent there.

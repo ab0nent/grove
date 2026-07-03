@@ -1,6 +1,6 @@
 """AI summaries land in the card below the panel content: the `g` key works from
-the commit graph (delegating to the details panel) and from Local Changes, shows
-progress inside the card, and the ✕ control closes it."""
+the commit graph (delegating to the details panel), from Local Changes, and from
+the Stash tab, shows progress inside the card, and the ✕ control closes it."""
 
 import asyncio
 
@@ -110,6 +110,52 @@ async def test_card_sits_below_commit_details_and_closes(repo):
 
         card.query_one(_SummaryClose).action_dismiss()  # what the ✕ link fires
         assert card.display is False
+
+
+async def test_stash_summary_lands_in_stash_card(repo):
+    from grove.git.service import GitService
+    from grove.views.stash_view import StashView
+
+    (repo / "a.txt").write_text("one\nmore\nstash me\n")
+    await GitService(repo).stash_push(message="wip thing")
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.press("3")  # Stash tab
+        view = app.query_one(StashView)
+        await wait_for_rows(pilot, view.query_one("#stash-list", DataTable))
+        card = view.query_one(AISummaryCard)
+        assert card.display is False
+
+        app.ai_available = True
+        release = asyncio.Event()
+
+        async def slow_summarize(diff: str) -> str:
+            assert "stash me" in diff
+            await release.wait()
+            return "Stashes an edit to a.txt."
+
+        app.ai.summarize_changes = slow_summarize
+        await pilot.press("g")
+        await pilot.pause(0.2)
+        assert card.display is True
+        assert card.query_one(AIProgress).display is True  # bar while in flight
+
+        release.set()
+        await pilot.pause(0.3)
+        assert card.query_one(AIProgress).display is False
+        text = str(card.query_one("#ai-summary-text", Static).render())
+        assert "Stashes an edit to a.txt." in text
+
+        # closing and pressing g again reopens the card from the cache, no new call
+        app.ai.summarize_changes = None  # would raise if called again
+        card.dismiss_card()
+        await pilot.press("g")
+        await pilot.pause(0.2)
+        assert card.display is True
+        assert "Stashes an edit to a.txt." in str(
+            card.query_one("#ai-summary-text", Static).render()
+        )
 
 
 async def test_working_tree_summary_lands_in_changes_card(repo):
