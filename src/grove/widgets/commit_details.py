@@ -63,12 +63,17 @@ class CommitDetailsPanel(Vertical):
     BINDINGS = [
         ("d", "open_diff", "Diff"),
         ("h", "file_history", "History"),
+        ("g", "summarize", "Summarize"),
     ]
 
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
         self._commit: Commit | None = None
+        # AI commit summaries, cached by sha; and the last _render_meta args so a
+        # summary arriving later can trigger a re-render
+        self._summaries: dict[str, str] = {}
+        self._meta_args: tuple[Commit, str, int, list[str]] | None = None
 
     def compose(self) -> ComposeResult:
         tree: Tree = Tree("Files", id="files-tree")
@@ -108,6 +113,31 @@ class CommitDetailsPanel(Vertical):
         if change is not None:
             self.app.push_screen(FileHistoryScreen(self.git, change.path))
 
+    def action_summarize(self) -> None:
+        if not self.app.ai_available:
+            self.notify("Enable AI in the AI tab first", timeout=3)
+            return
+        if self._commit is None or self._commit.sha in self._summaries:
+            return
+        self._summarize(self._commit)
+
+    @work(exclusive=True, group="ai-commit-summary")
+    async def _summarize(self, commit: Commit) -> None:
+        from grove.ai import AIError
+
+        self.notify("Summarizing commit…", timeout=2)
+        try:
+            diff = await self.git.commit_diff(commit)
+            subject = (await self.git.commit_message(commit.sha)).splitlines()[:1]
+            summary = await self.app.ai.summarize_commit(subject[0] if subject else "", diff)
+        except (GitError, AIError) as error:
+            self.notify(str(error), severity="error", title="AI")
+            return
+        self._summaries[commit.sha] = summary
+        # re-render only if this commit is still the one on screen
+        if self._meta_args and self._meta_args[0].sha == commit.sha:
+            self._render_meta(*self._meta_args)
+
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:
         try:
@@ -122,6 +152,7 @@ class CommitDetailsPanel(Vertical):
         if not self.query("#files-tree"):
             return  # children not mounted yet, or already unmounted at shutdown
         self._render_files(files)
+        self._meta_args = (commit, message, len(files), branches)
         self._render_meta(commit, message, len(files), branches)
 
     def _render_files(self, files: list[FileChange]) -> None:
@@ -150,6 +181,10 @@ class CommitDetailsPanel(Vertical):
     ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
+        summary = self._summaries.get(commit.sha)
+        if summary:
+            meta.append("AI: ", style="#c678dd bold")
+            meta.append(f"{summary}\n\n", style="#c678dd italic")
         meta.append(f"{commit.short_sha} ", style="#e5c07b")
         meta.append(f"{commit.author_name} ", style="bold")
         meta.append(f"<{commit.author_email}>\n", style="#56b6c2")

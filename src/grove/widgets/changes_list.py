@@ -259,12 +259,18 @@ class ChangesListPanel(Vertical):
         count = len(targets)
         scope = "selected" if self._selected else "changed"
         summary = f"Commit {count} {scope} file{'s' if count != 1 else ''}"
+        # WorkingChange objects for the target paths — the modal uses these to build a
+        # diff for AI message generation (when AI is enabled and healthy)
+        target_set = set(targets)
+        target_changes = [c for c in self._changes if c.path in target_set]
 
         def on_message(message: str | None) -> None:
             if message:
                 self._commit(targets, message)
 
-        self.app.push_screen(CommitModal(summary), on_message)
+        self.app.push_screen(
+            CommitModal(summary, git=self.git, changes=target_changes), on_message
+        )
 
     @work(exclusive=True, group="file-mutate")
     async def _commit(self, paths: list[str], message: str) -> None:

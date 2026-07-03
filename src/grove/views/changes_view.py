@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 
-from grove.git.service import GitService
+from grove.git.service import GitError, GitService
 from grove.widgets.changes_list import ChangesListPanel
 from grove.widgets.diff_view import DiffPanel
 
@@ -14,6 +15,7 @@ class ChangesView(Horizontal):
     BINDINGS = [
         ("s", "toggle_layout", "Split/unified"),
         ("a", "toggle_annotations", "Annotate"),
+        ("g", "summarize", "AI summary"),
     ]
 
     def action_toggle_layout(self) -> None:
@@ -21,6 +23,29 @@ class ChangesView(Horizontal):
 
     def action_toggle_annotations(self) -> None:
         self.query_one(DiffPanel).action_toggle_annotations()
+
+    def action_summarize(self) -> None:
+        if not self.app.ai_available:
+            self.notify("Enable AI in the AI tab first", timeout=3)
+            return
+        changes = list(self.query_one(ChangesListPanel)._changes)
+        if not changes:
+            self.notify("No changes to summarize", timeout=2)
+            return
+        self._summarize(changes)
+
+    @work(exclusive=True, group="ai-changes-summary")
+    async def _summarize(self, changes) -> None:
+        from grove.ai import AIError
+
+        self.notify("Summarizing changes…", timeout=2)
+        try:
+            diff = await self.git.combined_working_diff(changes)
+            summary = await self.app.ai.summarize_changes(diff)
+        except (GitError, AIError) as error:
+            self.notify(str(error), severity="error", title="AI")
+            return
+        self.notify(summary, title="Working-tree summary", timeout=10)
 
     def __init__(self, git: GitService) -> None:
         super().__init__()

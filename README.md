@@ -50,7 +50,9 @@ a colored commit-lane graph with ref labels and
 infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
 A Local Changes tab shows uncommitted files with a unified diff viewer; the
 checked-out branch is shown in the tab's bottom-right corner (e.g. `on main`),
-tracking checkouts made outside Grove too.
+tracking checkouts made outside Grove too. An optional AI tab connects Grove to a
+local [Ollama](https://ollama.com/) model to draft commit messages, summarize commits
+and working-tree changes, and suggest branch names (see AI assist below).
 
 ## Run
 
@@ -85,8 +87,8 @@ uv run pyinstaller grove.spec  # → dist/grove
 The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
-The app opens on the Log tab. Keys: `1`/`2`/`3` switch tabs (Local Changes /
-Log / Stash — shown on the right side of the footer, next to the command palette key),
+The app opens on the Log tab. Keys: `1`/`2`/`3`/`4` switch tabs (Local Changes /
+Log / Stash / AI — shown on the right side of the footer, next to the command palette key),
 arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
 `a` toggle blame annotations (per-line date,
@@ -180,6 +182,36 @@ follows the highlighted commit; press `f` to switch it to all files that differ
 across the whole range (merge-base `A...B` semantics, like a PR view). Enter on a
 file opens the matching diff — the commit's diff or the range diff.
 
+## AI assist (optional)
+
+Grove can use a local [Ollama](https://ollama.com/) model to draft text. It is
+off by default and never mutates the repo — it only *reads* diffs and *drafts* text
+into prompts you still review and confirm.
+
+Setup: install Ollama, then pull a small code model (the default):
+
+```sh
+ollama pull qwen2.5-coder:3b
+```
+
+Then open the AI tab (`4`), tick **Use Ollama**, and set the address and model
+(press Enter in a field to apply). Grove health-checks the endpoint automatically and
+shows the status; the settings persist to `~/.config/grove/config.json` (or
+`$XDG_CONFIG_HOME/grove/config.json`). The AI features only activate when the tab is
+enabled *and* the health check passes — otherwise the keys below report that AI is off.
+
+- **Commit message** — in the commit modal (`c` in Local Changes), `ctrl+g` drafts a
+  message from the diff of the files being committed and fills the input.
+- **Commit summary** — in the Log tab, `g` on the selected commit shows a one/two-sentence
+  summary in the details pane (cached per commit).
+- **Working-tree summary** — in Local Changes, `g` summarizes all uncommitted changes
+  as a notification.
+- **Branch name** — in the New Branch / Rename modal, type a short description and press
+  `ctrl+g` to turn it into a kebab-case branch name.
+
+Privacy: diffs are sent to the configured address. With the default local address they
+never leave your machine; pointing it at a remote host means your diffs are sent there.
+
 ## Development
 
 ```sh
@@ -189,7 +221,9 @@ uv run ruff check src tests
 ```
 
 Layout: `src/grove/git/` is the pure git layer (async CLI wrapper + parsers + lane-graph
-algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are the UI.
+algorithm, no Textual imports); `src/grove/ai/` is the pure AI layer (async Ollama HTTP
+client, also no Textual imports); `src/grove/config.py` persists user settings; and
+`src/grove/widgets/` and `src/grove/views/` are the UI.
 
 ## Roadmap
 
