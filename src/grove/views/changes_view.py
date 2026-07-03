@@ -11,6 +11,11 @@ from grove.widgets.diff_view import DiffPanel
 
 
 class ChangesView(Horizontal):
+    BINDINGS = [("s", "toggle_layout", "Split/unified")]
+
+    def action_toggle_layout(self) -> None:
+        self.query_one(DiffPanel).action_toggle_layout()
+
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git

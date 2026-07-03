@@ -1,0 +1,159 @@
+"""Shared diff rendering: syntax highlighting, intraline emphasis, unified & split layouts."""
+
+from __future__ import annotations
+
+from rich.syntax import Syntax
+from rich.text import Text
+
+from grove.git.diff import DiffLine, FileDiff, Run, hunk_segments, intraline_spans
+
+ADD_FG = "#98c379"
+DEL_FG = "#e06c75"
+ADD_BG = "on #1e2f1c"
+DEL_BG = "on #362020"
+ADD_EMPH = "on #2e5231"
+DEL_EMPH = "on #5c2b2e"
+HUNK_STYLE = "italic #56b6c2 on #1c2430"
+GUTTER_WIDTH = 12
+
+Spans = list[tuple[int, int]]
+
+
+class DiffRenderer:
+    """Renders a parsed FileDiff into Rich Text lines, in unified or split layout."""
+
+    def __init__(self, path: str) -> None:
+        self._syntax: Syntax | None = None
+        try:
+            lexer = Syntax.guess_lexer(path, code="")
+            if lexer and lexer not in ("default", "text"):
+                self._syntax = Syntax("", lexer, background_color="default")
+        except Exception:
+            self._syntax = None
+
+    def render(self, diff: FileDiff, mode: str, width: int) -> list[Text]:
+        if mode == "split":
+            return self.split(diff, width)
+        return self.unified(diff)
+
+    # ----- unified ---------------------------------------------------------
+
+    def unified(self, diff: FileDiff) -> list[Text]:
+        out: list[Text] = []
+        for hunk in diff.hunks:
+            out.append(Text(hunk.header, style=HUNK_STYLE))
+            for segment in hunk_segments(hunk):
+                if isinstance(segment, Run):
+                    emphasis = self._emphasis(segment)
+                    for line in segment.dels:
+                        out.append(self._unified_line(line, emphasis.get(id(line), [])))
+                    for line in segment.adds:
+                        out.append(self._unified_line(line, emphasis.get(id(line), [])))
+                elif segment.kind == "meta":
+                    out.append(Text(f"{'':{GUTTER_WIDTH}}{segment.text}", style="dim"))
+                else:
+                    out.append(self._unified_line(segment, []))
+            out.append(Text())
+        return out
+
+    def _unified_line(self, line: DiffLine, spans: Spans) -> Text:
+        old = f"{line.old:>5}" if line.old is not None else "     "
+        new = f"{line.new:>5}" if line.new is not None else "     "
+        rendered = Text(f"{old} {new} ", style="dim")
+        code = self._code(line.text)
+        if line.kind == "add":
+            rendered.append("+ ", style=f"{ADD_FG} {ADD_BG}")
+            self._decorate(code, ADD_BG, ADD_EMPH, spans)
+        elif line.kind == "del":
+            rendered.append("- ", style=f"{DEL_FG} {DEL_BG}")
+            self._decorate(code, DEL_BG, DEL_EMPH, spans)
+        else:
+            rendered.append("  ")
+        rendered.append_text(code)
+        return rendered
+
+    # ----- side by side ----------------------------------------------------
+
+    def split(self, diff: FileDiff, width: int) -> list[Text]:
+        column = max(24, (width - 3) // 2)
+        out: list[Text] = []
+        for hunk in diff.hunks:
+            out.append(Text(hunk.header, style=HUNK_STYLE))
+            for segment in hunk_segments(hunk):
+                if isinstance(segment, Run):
+                    emphasis = self._emphasis(segment)
+                    for i in range(max(len(segment.dels), len(segment.adds))):
+                        left = segment.dels[i] if i < len(segment.dels) else None
+                        right = segment.adds[i] if i < len(segment.adds) else None
+                        out.append(self._split_row(left, right, emphasis, column))
+                elif segment.kind == "meta":
+                    out.append(Text(segment.text, style="dim"))
+                else:
+                    out.append(self._split_row(segment, segment, {}, column))
+            out.append(Text())
+        return out
+
+    def _split_row(
+        self,
+        left: DiffLine | None,
+        right: DiffLine | None,
+        emphasis: dict[int, Spans],
+        column: int,
+    ) -> Text:
+        row = self._cell(left, "left", emphasis, column)
+        row.append(" │ ", style="dim")
+        row.append_text(self._cell(right, "right", emphasis, column))
+        return row
+
+    def _cell(
+        self, line: DiffLine | None, side: str, emphasis: dict[int, Spans], column: int
+    ) -> Text:
+        if line is None:
+            return Text(" " * column)
+        number = line.old if side == "left" else line.new
+        gutter = f"{number:>5} " if number is not None else "      "
+        content_width = column - len(gutter)
+        code = self._code(line.text)
+        background = ""
+        if line.kind == "del" and side == "left":
+            background = DEL_BG
+            self._decorate(code, DEL_BG, DEL_EMPH, emphasis.get(id(line), []))
+        elif line.kind == "add" and side == "right":
+            background = ADD_BG
+            self._decorate(code, ADD_BG, ADD_EMPH, emphasis.get(id(line), []))
+        code.truncate(content_width, overflow="ellipsis")
+        if len(code.plain) < content_width:
+            code.append(" " * (content_width - len(code.plain)), style=background)
+        cell = Text(gutter, style="dim")
+        cell.append_text(code)
+        return cell
+
+    # ----- helpers ---------------------------------------------------------
+
+    def _emphasis(self, run: Run) -> dict[int, Spans]:
+        """Intraline word-diff spans for index-paired del/add lines, keyed by id(line)."""
+        result: dict[int, Spans] = {}
+        for old_line, new_line in zip(run.dels, run.adds):
+            spans = intraline_spans(old_line.text, new_line.text)
+            if spans is None:
+                continue
+            result[id(old_line)] = spans[0]
+            result[id(new_line)] = spans[1]
+        return result
+
+    def _code(self, text: str) -> Text:
+        if self._syntax is None:
+            return Text(text)
+        try:
+            highlighted = self._syntax.highlight(text)
+        except Exception:
+            return Text(text)
+        if highlighted.plain.endswith("\n"):
+            highlighted.right_crop(1)
+        return highlighted
+
+    @staticmethod
+    def _decorate(code: Text, background: str, emphasis_style: str, spans: Spans) -> None:
+        code.stylize(background)
+        for start, end in spans:
+            code.stylize(emphasis_style, start, end)

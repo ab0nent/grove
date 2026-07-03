@@ -9,16 +9,17 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import RichLog, Static
 
-from grove.git.diff import parse_diff
+from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
-from grove.widgets.diff_view import render_diff_lines
+from grove.widgets.diff_render import DiffRenderer
 
 
 class CommitDiffScreen(ModalScreen[None]):
     BINDINGS = [
         ("escape", "dismiss", "Close"),
         ("q", "dismiss", "Close"),
+        ("s", "toggle_layout", "Split/unified"),
     ]
 
     DEFAULT_CSS = """
@@ -55,6 +56,8 @@ class CommitDiffScreen(ModalScreen[None]):
         self.git = git
         self.commit = commit
         self.change = change
+        self.current_diff: FileDiff | None = None
+        self.mode = "unified"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="diff-modal"):
@@ -64,9 +67,20 @@ class CommitDiffScreen(ModalScreen[None]):
     def on_mount(self) -> None:
         container = self.query_one("#diff-modal", Vertical)
         container.border_title = f"{self.change.path} — {self.commit.short_sha}"
-        container.border_subtitle = "Esc to close"
+        self._update_subtitle()
         self.query_one(RichLog).focus()
         self._load()
+
+    def _update_subtitle(self) -> None:
+        self.query_one("#diff-modal", Vertical).border_subtitle = (
+            f"{self.mode} · s to toggle · Esc to close"
+        )
+
+    def action_toggle_layout(self) -> None:
+        self.mode = "split" if self.mode == "unified" else "unified"
+        self._update_subtitle()
+        if self.current_diff is not None:
+            self._render_diff(self.current_diff)
 
     @work(exclusive=True)
     async def _load(self) -> None:
@@ -76,11 +90,14 @@ class CommitDiffScreen(ModalScreen[None]):
             self.notify(error.stderr.strip() or str(error), severity="error", title="git diff")
             return
         diff = parse_diff(text)
+        self.current_diff = diff
         added, removed = diff.stats
-        container = self.query_one("#diff-modal", Vertical)
-        container.border_title = (
+        self.query_one("#diff-modal", Vertical).border_title = (
             f"{self.change.path} — {self.commit.short_sha}  [+{added} −{removed}]"
         )
+        self._render_diff(diff)
+
+    def _render_diff(self, diff: FileDiff) -> None:
         log = self.query_one(RichLog)
         log.clear()
         if diff.is_binary:
@@ -89,6 +106,8 @@ class CommitDiffScreen(ModalScreen[None]):
         if not diff.hunks:
             log.write(Text("No text changes in this commit", style="dim"))
             return
-        for line in render_diff_lines(diff):
+        renderer = DiffRenderer(self.change.path)
+        width = log.size.width - 2 if log.size.width > 10 else 140
+        for line in renderer.render(diff, self.mode, width):
             log.write(line)
         log.scroll_home(animate=False)

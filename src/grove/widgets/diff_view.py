@@ -1,4 +1,4 @@
-"""Right pane of Local Changes: unified diff viewer for the selected file."""
+"""Right pane of Local Changes: diff viewer for the selected file (unified or split)."""
 
 from __future__ import annotations
 
@@ -11,30 +11,7 @@ from textual.widgets import RichLog
 from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
-
-ADD_STYLE = "#98c379 on #1e2f1c"
-DEL_STYLE = "#e06c75 on #362020"
-HUNK_STYLE = "italic #56b6c2 on #1c2430"
-GUTTER_WIDTH = 12
-
-
-def render_diff_lines(diff: FileDiff) -> list[Text]:
-    lines: list[Text] = []
-    for hunk in diff.hunks:
-        lines.append(Text(hunk.header, style=HUNK_STYLE))
-        for line in hunk.lines:
-            old = f"{line.old:>5}" if line.old is not None else "     "
-            new = f"{line.new:>5}" if line.new is not None else "     "
-            if line.kind == "meta":
-                lines.append(Text(f"{'':{GUTTER_WIDTH}}{line.text}", style="dim"))
-                continue
-            marker = {"add": "+", "del": "-"}.get(line.kind, " ")
-            rendered = Text(f"{old} {new} ", style="dim")
-            style = {"add": ADD_STYLE, "del": DEL_STYLE}.get(line.kind, "")
-            rendered.append(f"{marker} {line.text}", style=style)
-            lines.append(rendered)
-        lines.append(Text())
-    return lines
+from grove.widgets.diff_render import DiffRenderer
 
 
 class DiffPanel(Vertical):
@@ -42,18 +19,31 @@ class DiffPanel(Vertical):
         super().__init__()
         self.git = git
         self.current_diff: FileDiff | None = None
+        self._change: WorkingChange | None = None
+        self.mode = "unified"
 
     def compose(self) -> ComposeResult:
         yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
 
     def on_mount(self) -> None:
         self.border_title = "Diff"
+        self._update_subtitle()
+
+    def _update_subtitle(self) -> None:
+        self.border_subtitle = f"{self.mode} · s to toggle"
+
+    def action_toggle_layout(self) -> None:
+        self.mode = "split" if self.mode == "unified" else "unified"
+        self._update_subtitle()
+        if self.current_diff is not None:
+            self._render_diff(self.current_diff)
 
     def show_change(self, change: WorkingChange) -> None:
         self._load(change)
 
     def show_empty(self) -> None:
         self.current_diff = None
+        self._change = None
         self.border_title = "Diff"
         log = self.query_one(RichLog)
         log.clear()
@@ -68,8 +58,12 @@ class DiffPanel(Vertical):
             return
         diff = parse_diff(text)
         self.current_diff = diff
+        self._change = change
         added, removed = diff.stats
         self.border_title = f"{change.path}  [+{added} −{removed}]"
+        self._render_diff(diff)
+
+    def _render_diff(self, diff: FileDiff) -> None:
         log = self.query_one(RichLog)
         log.clear()
         if diff.is_binary:
@@ -78,6 +72,8 @@ class DiffPanel(Vertical):
         if not diff.hunks:
             log.write(Text("No changes vs HEAD", style="dim"))
             return
-        for line in render_diff_lines(diff):
+        renderer = DiffRenderer(self._change.path if self._change else "")
+        width = log.size.width - 2 if log.size.width > 10 else 120
+        for line in renderer.render(diff, self.mode, width):
             log.write(line)
         log.scroll_home(animate=False)
