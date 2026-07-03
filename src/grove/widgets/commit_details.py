@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Static, Tree
@@ -59,7 +59,10 @@ def count_files(node: dict) -> int:
 
 
 class CommitDetailsPanel(Vertical):
-    BINDINGS = [("h", "file_history", "History")]
+    BINDINGS = [
+        ("d", "open_diff", "Diff"),
+        ("h", "file_history", "History"),
+    ]
 
     def __init__(self, git: GitService) -> None:
         super().__init__()
@@ -80,15 +83,29 @@ class CommitDetailsPanel(Vertical):
         self._commit = commit
         self._load(commit)
 
-    def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
-        if isinstance(event.node.data, FileChange) and self._commit is not None:
+    def _cursor_change(self) -> FileChange | None:
+        node = self.query_one("#files-tree", Tree).cursor_node
+        return node.data if node is not None and isinstance(node.data, FileChange) else None
+
+    def _open_diff(self) -> None:
+        change = self._cursor_change()
+        if change is not None and self._commit is not None:
+            self.app.push_screen(CommitDiffScreen(self.git, self._commit, change))
+
+    def action_open_diff(self) -> None:
+        self._open_diff()
+
+    def on_click(self, event: events.Click) -> None:
+        # single click only moves the tree cursor; double click opens the diff
+        tree = self.query_one("#files-tree", Tree)
+        if event.chain == 2 and tree.region.contains(*event.screen_offset):
             event.stop()
-            self.app.push_screen(CommitDiffScreen(self.git, self._commit, event.node.data))
+            self._open_diff()
 
     def action_file_history(self) -> None:
-        node = self.query_one("#files-tree", Tree).cursor_node
-        if node is not None and isinstance(node.data, FileChange):
-            self.app.push_screen(FileHistoryScreen(self.git, node.data.path))
+        change = self._cursor_change()
+        if change is not None:
+            self.app.push_screen(FileHistoryScreen(self.git, change.path))
 
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:

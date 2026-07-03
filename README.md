@@ -21,9 +21,9 @@ uv run grove [path-to-repo]   # defaults to the current directory
 Keys: `1`/`2` switch tabs (Local Changes / Log), arrows to navigate, `/` search,
 `h` file history, `y` copy (commit hash / branch name / file path, `Y` commit subject),
 `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
-its changed files and metadata; selecting a file in Commit Details opens that file's
-diff for the commit in a modal (`Esc` closes). In Local Changes, selecting a file
-shows its diff vs HEAD.
+its changed files and metadata; double-click (or `d`) on a file in Commit Details
+opens that file's diff for the commit in a modal — close it with `Esc`, `q`, or the
+`✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
 
 Grove auto-refreshes: every few seconds it fingerprints HEAD, refs, and the working
 tree, and reloads only the panes whose data actually changed — cursor positions and

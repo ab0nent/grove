@@ -7,7 +7,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import RichLog
+from textual.widgets import RichLog, Static
 
 from grove.git.diff import parse_diff
 from grove.git.models import Commit, FileChange
@@ -35,10 +35,18 @@ class CommitDiffScreen(ModalScreen[None]):
         background: $surface;
     }
     #diff-modal RichLog {
-        height: 100%;
+        height: 1fr;
         background: $surface;
         scrollbar-size-vertical: 1;
         scrollbar-size-horizontal: 1;
+    }
+    #diff-modal .modal-close {
+        dock: top;
+        height: 1;
+        width: 100%;
+        text-align: right;
+        padding: 0 1;
+        color: $text-muted;
     }
     """
 
@@ -50,6 +58,7 @@ class CommitDiffScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="diff-modal"):
+            yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
 
     def on_mount(self) -> None:

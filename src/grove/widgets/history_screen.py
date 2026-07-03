@@ -6,7 +6,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import DataTable
+from textual.widgets import DataTable, Static
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
@@ -34,9 +34,17 @@ class FileHistoryScreen(ModalScreen[None]):
         background: $surface;
     }
     #history-modal DataTable {
-        height: 100%;
+        height: 1fr;
         background: $surface;
         scrollbar-size-vertical: 1;
+    }
+    #history-modal .modal-close {
+        dock: top;
+        height: 1;
+        width: 100%;
+        text-align: right;
+        padding: 0 1;
+        color: $text-muted;
     }
     """
 
@@ -48,6 +56,7 @@ class FileHistoryScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="history-modal"):
+            yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
             yield DataTable(cursor_type="row")
 
     def on_mount(self) -> None:
