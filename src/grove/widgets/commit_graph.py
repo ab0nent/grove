@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from rich.text import Text
@@ -104,6 +105,12 @@ def render_subject_cell(commit: Commit, max_width: int) -> Text:
 class CommitGraphPanel(Vertical):
     BINDINGS = [
         ("slash", "focus_search", "Search"),
+        ("p", "cherry_pick", "Cherry-pick"),
+        ("r", "revert_commit", "Revert"),
+        ("z", "undo_commit", "Undo"),
+        ("e", "edit_message", "Edit msg"),
+        ("t", "edit_date", "Date"),
+        ("s", "squash", "Squash"),
     ]
 
     class CommitSelected(Message):
@@ -305,6 +312,193 @@ class CommitGraphPanel(Vertical):
             self._filter = new_filter
             self._reload()
         self.query_one(DataTable).focus()
+
+    # --- history editing: the sanctioned mutations reachable from the Log tab ---
+
+    def _selected_index(self) -> int:
+        row = self.query_one(DataTable).cursor_row
+        return row if 0 <= row < len(self._rows) else -1
+
+    def _selected_commit(self) -> Commit | None:
+        index = self._selected_index()
+        return self._rows[index].commit if index >= 0 else None
+
+    def _selected_head(self, what: str) -> Commit | None:
+        """The selected commit if it is the checked-out HEAD, else notify —
+        undo/reword/redate only ever rewrite the tip of the current branch."""
+        commit = self._selected_commit()
+        if commit is None:
+            return None
+        if "HEAD" in commit.refs:
+            return commit
+        self.notify(f"{what} works on the current HEAD commit only", timeout=3)
+        return None
+
+    def action_cherry_pick(self) -> None:
+        commit = self._selected_commit()
+        if commit is None:
+            return
+        if commit.is_merge:
+            self.notify("Cannot cherry-pick a merge commit", timeout=3)
+            return
+        self._mutate(
+            lambda: self.git.cherry_pick(commit.sha),
+            f"Cherry-picked {commit.short_sha} onto the current branch",
+            "cherry-pick",
+        )
+
+    def action_revert_commit(self) -> None:
+        commit = self._selected_commit()
+        if commit is None:
+            return
+        if commit.is_merge:
+            self.notify("Cannot revert a merge commit", timeout=3)
+            return
+        self._mutate(
+            lambda: self.git.revert_commit(commit.sha),
+            f"Reverted {commit.short_sha} with a new commit",
+            "revert",
+        )
+
+    def action_undo_commit(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        commit = self._selected_head("Undo")
+        if commit is None:
+            return
+        if commit.is_merge:
+            self.notify("Cannot undo a merge commit", timeout=3)
+            return
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.undo_commit(commit.sha),
+                    f"Undid {commit.short_sha} — its changes are back in Local Changes",
+                    "undo commit",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Undo commit {commit.short_sha} “{commit.subject}”?\n\n"
+                "Its changes return to Local Changes as uncommitted edits.",
+                title="Undo commit",
+            ),
+            on_result,
+        )
+
+    def action_edit_message(self) -> None:
+        commit = self._selected_head("Edit message")
+        if commit is not None:
+            self._prompt_message(commit)
+
+    @work(group="history-prompt")
+    async def _prompt_message(self, commit: Commit) -> None:
+        from grove.widgets.message_modal import MessageModal
+
+        try:
+            current = await self.git.commit_message(commit.sha)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
+            return
+
+        def on_message(message: str | None) -> None:
+            if message and message != current:
+                self._mutate(
+                    lambda: self.git.amend_message(commit.sha, message),
+                    f"Edited message of {commit.short_sha}",
+                    "edit message",
+                )
+
+        self.app.push_screen(
+            MessageModal(
+                f"Edit the message of {commit.short_sha}",
+                initial=current,
+                title="Edit Message",
+            ),
+            on_message,
+        )
+
+    def action_edit_date(self) -> None:
+        from grove.widgets.date_modal import DateModal
+
+        commit = self._selected_head("Change date")
+        if commit is None:
+            return
+
+        def on_date(when) -> None:
+            if when is not None:
+                self._mutate(
+                    lambda: self.git.amend_date(commit.sha, when),
+                    f"Changed date of {commit.short_sha}",
+                    "change date",
+                )
+
+        self.app.push_screen(
+            DateModal(
+                f"Change date and time of {commit.short_sha} “{commit.subject}”",
+                initial=commit.authored_at,
+            ),
+            on_date,
+        )
+
+    def action_squash(self) -> None:
+        index = self._selected_index()
+        if index < 0:
+            return
+        if self._filter.active:
+            self.notify("Clear the search filter to squash", timeout=3)
+            return
+        if index == 0:
+            self.notify("Select the oldest commit of the run to squash (at least two)", timeout=3)
+            return
+        run = [row.commit for row in self._rows[: index + 1]]
+        if "HEAD" not in run[0].refs:
+            self.notify("Squash works on the run of commits ending at HEAD", timeout=3)
+            return
+        if any(c.is_merge for c in run):
+            self.notify("Cannot squash across a merge commit", timeout=3)
+            return
+        self._prompt_squash(run)
+
+    @work(group="history-prompt")
+    async def _prompt_squash(self, run: list[Commit]) -> None:
+        from grove.widgets.message_modal import MessageModal
+
+        try:
+            messages = [await self.git.commit_message(c.sha) for c in reversed(run)]
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
+            return
+        count = len(run)
+
+        def on_message(message: str | None) -> None:
+            if message:
+                self._mutate(
+                    lambda: self.git.squash_commits([c.sha for c in run], message),
+                    f"Squashed {count} commits into one",
+                    "squash",
+                )
+
+        self.app.push_screen(
+            MessageModal(
+                f"Squash the last {count} commits ({run[-1].short_sha}…{run[0].short_sha}) "
+                "into one?",
+                initial="\n\n".join(dict.fromkeys(messages)),  # oldest first, deduplicated
+                title="Squash",
+            ),
+            on_message,
+        )
+
+    @work(group="history-mutate")
+    async def _mutate(self, action: Callable[[], Awaitable[None]], done: str, title: str) -> None:
+        try:
+            await action()
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title=title)
+            return
+        self.notify(done, timeout=3)
+        self.app.refresh_all()  # history changed: reload branches, log, and local changes
 
     def on_key(self, event) -> None:
         search = self.query_one("#log-search", Input)

@@ -2,25 +2,35 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is read-only, with sanctioned exceptions in four areas: branch checkout, the
+**Grove is read-only, with sanctioned exceptions in five areas: branch checkout, the
 stash, per-file housekeeping of local changes (add to VCS / untrack / delete
-untracked / rollback), and committing local changes.** It never
+untracked / rollback), committing local changes, and history editing on the current
+branch (cherry-pick / revert / undo last commit / edit message / change date /
+squash).** It never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
-`rollback_files`, `commit_changes`) that runs plain git with no force
+`rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
+`amend_message`, `amend_date`, `squash_commits`) that runs plain git with no force
 flags, so git
 itself refuses to clobber conflicting uncommitted changes; every method is also
 restricted to the file statuses it applies to (add-to-VCS, for example, refuses paths
 git already tracks, so it can never stage edits to known files; deletion refuses
 tracked paths; commit refuses conflicted paths and empty messages, and always commits
 an explicit list of files via `git commit --only`, so there is still no general
-staging area). The destructive operations git has nothing to refuse for — stash
-deletion, deleting untracked files, and rolling back changes — require confirmation
+staging area). History rewrites are confined to unpushed commits at the tip of the
+current branch: undo/reword/redate work on HEAD only, squash on the contiguous run
+ending at HEAD, and all of them refuse commits that are already on a remote branch
+(there is no push to reconcile the divergence) as well as merge commits. A conflicting
+cherry-pick or revert is aborted outright, so the repo is never left mid-sequence.
+The destructive operations git has nothing to refuse for — stash
+deletion, deleting untracked files, rolling back changes, and undoing a commit —
+require confirmation
 in the UI (selective unstash adds its
-own guard, since `git restore` would overwrite silently).
+own guard, since `git restore` would overwrite silently); edit message, change date,
+and squash use their input modal as the confirmation.
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -92,6 +102,19 @@ Files that were untracked when the stash was made are listed too, marked `?`
 (git stores them on a separate parent commit); their diff shows the whole file
 as added.
 
+History editing: in the Log tab's commit graph, `p` cherry-picks the selected commit
+onto the current branch and `r` reverts it with a new inverse commit (both refuse
+merge commits; a conflicting pick/revert is aborted rather than leaving the repo
+mid-sequence). The remaining keys rewrite history and therefore only work on unpushed
+commits of the current branch: `z` undoes the HEAD commit after a confirmation prompt
+(its changes return to Local Changes as uncommitted edits — nothing is lost), `e`
+edits the HEAD commit's message in a multi-line editor (`ctrl+s` saves), `t` changes
+the HEAD commit's date and time (author and committer dates both), and `s` squashes
+the commits from HEAD down to the selected one into a single commit, prompting for a
+message prefilled with the combined messages (the working tree and index are
+untouched; the squash keeps HEAD's author). Commits that are already on a remote
+branch are refused.
+
 Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane
 follows the highlighted commit; press `f` to switch it to all files that differ
@@ -126,11 +149,16 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
   delete a stash with confirmation), per-file local-changes housekeeping (`t` add
   to VCS, `u` untrack, `x` delete untracked, `z` rollback), committing (`c` on
-  marked files, or everything-but-untracked when none are marked; message required)
+  marked files, or everything-but-untracked when none are marked; message required),
+  history editing in the Log tab (`p` cherry-pick, `r` revert, `z` undo commit,
+  `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
+  commits at the tip of the current branch)
 
 Apart from branch checkout, the stash lifecycle, per-file local-changes
-housekeeping, and committing, Grove stays a read-only viewer
-by design — no general staging (index manipulation), pushing, rebasing, or other
+housekeeping, committing, and history editing on the current branch, Grove stays a
+read-only viewer
+by design — no general staging (index manipulation), pushing, multi-commit rebasing,
+or other
 mutating actions will be added.
 Possible future polish: CI status column, checkout of remote branches (creating a
 local tracking branch).

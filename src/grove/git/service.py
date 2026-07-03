@@ -4,8 +4,10 @@ Grove is a read-only git viewer with a small set of sanctioned mutations:
 switching branches (``switch_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
-``delete_files``, ``rollback_files``), and committing local changes
-(``commit_changes``).
+``delete_files``, ``rollback_files``), committing local changes
+(``commit_changes``), and history editing on the current branch
+(``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
+``amend_date``, ``squash_commits``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -18,8 +20,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from grove.git.blame import parse_blame
@@ -75,7 +79,12 @@ class GitService:
             raise ReadOnlyViolation("git stash is only allowed in list form")
         return await self._exec(*args, ok_returncodes=ok_returncodes)
 
-    async def _exec(self, *args: str, ok_returncodes: tuple[int, ...] = (0,)) -> str:
+    async def _exec(
+        self,
+        *args: str,
+        ok_returncodes: tuple[int, ...] = (0,),
+        env: dict[str, str] | None = None,
+    ) -> str:
         proc = await asyncio.create_subprocess_exec(
             "git",
             "-C",
@@ -83,6 +92,7 @@ class GitService:
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env={**os.environ, **env} if env else None,
         )
         stdout, stderr = await proc.communicate()
         if proc.returncode not in ok_returncodes:
@@ -289,6 +299,161 @@ class GitService:
         with the user before calling this.
         """
         await self._exec("stash", "drop", entry.ref)
+
+    async def _assert_is_head(self, sha: str, operation: str) -> None:
+        head = (await self._run("rev-parse", "HEAD")).strip()
+        if sha != head:
+            raise GitError(
+                (operation,), 1,
+                f"refusing to {operation}: {sha[:8]} is not the current HEAD commit",
+            )
+
+    async def _assert_unpushed(self, sha: str, operation: str) -> None:
+        """History rewrites are restricted to commits no remote has seen —
+        rewriting a pushed commit makes the branch diverge from its remote,
+        and Grove has no push/force-push to resolve that."""
+        output = await self._run(
+            "branch", "--remotes", "--contains", sha, "--format=%(refname:short)"
+        )
+        remotes = [line.strip() for line in output.splitlines() if line.strip()]
+        if remotes:
+            raise GitError(
+                (operation,), 1,
+                f"refusing to {operation}: commit is already on remote branch "
+                + ", ".join(remotes),
+            )
+
+    async def cherry_pick(self, sha: str) -> None:
+        """Apply commit *sha* as a new commit on the current branch
+        (``git cherry-pick``) — a sanctioned mutation (see module docstring).
+
+        Plain cherry-pick with no force flags: git itself refuses when local
+        changes would be overwritten, and refuses merge commits (no ``-m`` is
+        ever passed). A conflicting pick is aborted outright — Grove has no
+        conflict-resolution UI, so the repo must never be left mid-sequence.
+        """
+        try:
+            await self._exec("cherry-pick", sha)
+        except GitError:
+            with contextlib.suppress(GitError):
+                await self._exec("cherry-pick", "--abort")
+            raise
+
+    async def revert_commit(self, sha: str) -> None:
+        """Commit the inverse of *sha* on the current branch (``git revert
+        --no-edit``) — a sanctioned mutation (see module docstring).
+
+        Creates history without rewriting any; git refuses merge commits (no
+        ``-m``) and clobbering local changes. A conflicting revert is aborted
+        outright, like ``cherry_pick``.
+        """
+        try:
+            await self._exec("revert", "--no-edit", sha)
+        except GitError:
+            with contextlib.suppress(GitError):
+                await self._exec("revert", "--abort")
+            raise
+
+    async def undo_commit(self, sha: str) -> None:
+        """Undo the last commit, returning its changes to the working tree as
+        uncommitted edits (``git reset --mixed HEAD~1``) — a sanctioned
+        mutation (see module docstring). A history rewrite git has nothing to
+        refuse, so the UI must confirm before calling it; nothing on disk is
+        lost — the commit's content stays as local changes (files it added
+        become untracked again).
+
+        Restricted to the current HEAD commit; merge commits, the root
+        commit, and commits already on a remote branch are refused.
+        """
+        await self._assert_is_head(sha, "undo commit")
+        parents = (await self._run("rev-list", "--max-count=1", "--parents", "HEAD")).split()
+        if len(parents) > 2:
+            raise GitError(("reset",), 1, "refusing to undo a merge commit")
+        if len(parents) < 2:
+            raise GitError(("reset",), 1, "refusing to undo the root commit")
+        await self._assert_unpushed(sha, "undo commit")
+        await self._exec("reset", "--mixed", "HEAD~1")
+
+    async def amend_message(self, sha: str, message: str) -> None:
+        """Rewrite the message of the current HEAD commit (``git commit
+        --amend --only`` with no paths, which amends the message without
+        sweeping in staged changes) — a sanctioned mutation (see module
+        docstring). The commit's tree, parents, and author are untouched; the
+        message modal itself is the confirmation.
+
+        Restricted to the current HEAD commit; commits already on a remote
+        branch and empty messages are refused.
+        """
+        if not message.strip():
+            raise GitError(("commit",), 1, "refusing to amend with an empty message")
+        await self._assert_is_head(sha, "edit message")
+        await self._assert_unpushed(sha, "edit message")
+        await self._exec("commit", "--amend", "--only", "--message", message)
+
+    async def amend_date(self, sha: str, when: datetime) -> None:
+        """Rewrite the author and committer timestamps of the current HEAD
+        commit (``git commit --amend --only --no-edit --date`` plus
+        ``GIT_COMMITTER_DATE``) — a sanctioned mutation (see module
+        docstring). Tree, parents, message, and author identity are
+        untouched; the date modal itself is the confirmation.
+
+        Restricted to the current HEAD commit; commits already on a remote
+        branch are refused.
+        """
+        await self._assert_is_head(sha, "change date")
+        await self._assert_unpushed(sha, "change date")
+        stamp = when.isoformat()
+        await self._exec(
+            "commit", "--amend", "--only", "--no-edit", f"--date={stamp}",
+            env={"GIT_COMMITTER_DATE": stamp},
+        )
+
+    async def squash_commits(self, shas: Sequence[str], message: str) -> None:
+        """Squash the trailing run of commits *shas* (newest first,
+        ``shas[0]`` == HEAD) into a single commit — a sanctioned mutation
+        (see module docstring), and a history rewrite git has nothing to
+        refuse, so the UI's message prompt doubles as the confirmation.
+
+        Implemented as ``git commit-tree HEAD^{tree}`` onto the run's base
+        plus ``git reset --soft`` — the index and working tree are never
+        touched (the squash commit reuses HEAD's exact tree, so local changes
+        survive unchanged), and HEAD's author name/email/date are preserved.
+
+        *shas* must be exactly the contiguous run ending at HEAD (validated
+        against ``rev-list``); merge commits, the root commit, and runs
+        containing a commit already on a remote branch are refused.
+        """
+        if len(shas) < 2:
+            raise GitError(("squash",), 1, "refusing to squash fewer than two commits")
+        if not message.strip():
+            raise GitError(("squash",), 1, "refusing to squash with an empty message")
+        output = await self._run("rev-list", f"--max-count={len(shas)}", "--parents", "HEAD")
+        lines = [line.split() for line in output.splitlines()]
+        if [line[0] for line in lines] != list(shas):
+            raise GitError(
+                ("squash",), 1,
+                "refusing to squash: not the trailing run of commits ending at HEAD",
+            )
+        bad = [line[0][:8] for line in lines if len(line) != 2]
+        if bad:
+            raise GitError(
+                ("squash",), 1, "refusing to squash merge or root commits: " + ", ".join(bad)
+            )
+        await self._assert_unpushed(shas[-1], "squash")
+        author = (
+            await self._run("show", "-s", "--format=%an%x00%ae%x00%aI", "HEAD")
+        ).strip().split("\0")
+        new_sha = (
+            await self._exec(
+                "commit-tree", "HEAD^{tree}", "-p", lines[-1][1], "-m", message,
+                env={
+                    "GIT_AUTHOR_NAME": author[0],
+                    "GIT_AUTHOR_EMAIL": author[1],
+                    "GIT_AUTHOR_DATE": author[2],
+                },
+            )
+        ).strip()
+        await self._exec("reset", "--soft", new_sha)
 
     async def log(
         self,
