@@ -101,6 +101,30 @@ async def test_compare_screen_and_range_diff(repo):
         assert not isinstance(app.screen, CompareScreen)
 
 
+async def test_compare_works_right_after_selecting_a_branch(repo):
+    """Regression: selecting a branch reloaded the log and stole focus into the
+    commit table, so a following 'c' never reached the branch tree."""
+    diverge(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(170, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        for _ in range(60):
+            if table.row_count:
+                break
+            await pilot.pause(0.05)
+
+        tree = app.query_one("#branch-tree", Tree)
+        tree.focus()
+        tree.move_cursor(find_node(tree, "topic"))
+        await pilot.pause()
+        await pilot.press("enter")  # select the branch: log reloads to Log: topic
+        await pilot.pause(0.4)
+        assert tree.has_focus  # focus must stay in the tree
+        await pilot.press("c")
+        await pilot.pause(0.5)
+        assert isinstance(app.screen, CompareScreen)
+
+
 async def test_compare_on_head_is_rejected(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:

@@ -129,11 +129,13 @@ class CommitGraphPanel(Vertical):
         table.add_column("Subject", key="subject")
         table.add_column("Author", key="author")
         table.add_column("Date", key="date")
-        self.set_ref("HEAD")
+        self.set_ref("HEAD", focus=True)
 
-    def set_ref(self, ref: str) -> None:
+    def set_ref(self, ref: str, *, focus: bool = False) -> None:
+        # focus=False by default: selecting a branch in the tree must not steal
+        # focus, or the tree's own key bindings (compare, copy) stop working
         self._ref = ref
-        self._focus_on_load = True
+        self._focus_on_load = focus
         self._restore_sha = None
         self._reload()
 
