@@ -1,0 +1,34 @@
+# Grove
+
+A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
+
+Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
+grouped by `/` prefixes, filterable), a colored commit-lane graph with ref labels and
+infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
+
+## Run
+
+```sh
+uv run grove [path-to-repo]   # defaults to the current directory
+```
+
+Keys: arrows to navigate, `q` quit, `r` refresh. Selecting a branch filters the log;
+selecting a commit shows its changed files and metadata.
+
+## Development
+
+```sh
+uv sync
+uv run pytest
+uv run ruff check src tests
+```
+
+Layout: `src/grove/git/` is the pure git layer (async CLI wrapper + parsers + lane-graph
+algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are the UI.
+
+## Roadmap
+
+- M1 (done): read-only Log view — branch tree, commit graph, commit details
+- M2: search/filter by text, hash, author; "in N branches"
+- M3: Local Changes tab — status list + diff viewer
+- M4: actions — checkout, stage/unstage, stash, hunk rollback

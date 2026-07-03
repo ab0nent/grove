@@ -1,0 +1,123 @@
+"""Right pane: changed files tree + commit metadata for the selected commit."""
+
+from __future__ import annotations
+
+import asyncio
+
+from rich.text import Text
+from textual import work
+from textual.app import ComposeResult
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import Static, Tree
+
+from grove.git.models import Commit, FileChange
+from grove.git.service import GitError, GitService
+
+STATUS_STYLES = {
+    "A": "#98c379",
+    "M": "#61afef",
+    "D": "dim strike",
+    "R": "#56b6c2",
+    "C": "#56b6c2",
+    "T": "#61afef",
+}
+
+
+def build_file_tree(files: list[FileChange]) -> dict:
+    """Nested dict from paths: dict = directory, FileChange = leaf."""
+    root: dict = {}
+    for change in files:
+        parts = change.path.split("/")
+        node = root
+        for part in parts[:-1]:
+            child = node.get(part)
+            if not isinstance(child, dict):
+                child = node[part] = {}
+            node = child
+        node[parts[-1]] = change
+    return compress(root)
+
+
+def compress(node: dict) -> dict:
+    """Collapse single-child directory chains: a/b/c like JetBrains does."""
+    result: dict = {}
+    for name, child in node.items():
+        if isinstance(child, dict):
+            child = compress(child)
+            while len(child) == 1 and isinstance(next(iter(child.values())), dict):
+                inner_name, inner = next(iter(child.items()))
+                name = f"{name}/{inner_name}"
+                child = inner
+        result[name] = child
+    return result
+
+
+def count_files(node: dict) -> int:
+    return sum(count_files(v) if isinstance(v, dict) else 1 for v in node.values())
+
+
+class CommitDetailsPanel(Vertical):
+    def __init__(self, git: GitService) -> None:
+        super().__init__()
+        self.git = git
+
+    def compose(self) -> ComposeResult:
+        tree: Tree = Tree("Files", id="files-tree")
+        tree.show_root = False
+        yield tree
+        with VerticalScroll(id="commit-meta-scroll"):
+            yield Static(id="commit-meta")
+
+    def on_mount(self) -> None:
+        self.border_title = "Commit Details"
+
+    def show_commit(self, commit: Commit) -> None:
+        self._load(commit)
+
+    @work(exclusive=True)
+    async def _load(self, commit: Commit) -> None:
+        try:
+            message, files = await asyncio.gather(
+                self.git.commit_message(commit.sha),
+                self.git.commit_files(commit),
+            )
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
+            return
+        self._render_files(files)
+        self._render_meta(commit, message, len(files))
+
+    def _render_files(self, files: list[FileChange]) -> None:
+        tree = self.query_one("#files-tree", Tree)
+        tree.clear()
+        self._add_nodes(tree.root, build_file_tree(files))
+        tree.root.expand_all()
+
+    def _add_nodes(self, node, group: dict) -> None:
+        folders = sorted(k for k, v in group.items() if isinstance(v, dict))
+        leaves = sorted(k for k, v in group.items() if not isinstance(v, dict))
+        for name in folders:
+            count = count_files(group[name])
+            label = Text(f"{name}  ", style="bold")
+            label.append(f"{count} file{'s' if count != 1 else ''}", style="dim")
+            self._add_nodes(node.add(label, expand=False), group[name])
+        for name in leaves:
+            change: FileChange = group[name]
+            label = Text(name, style=STATUS_STYLES.get(change.status, ""))
+            if change.old_path:
+                label.append(f"  ← {change.old_path}", style="dim")
+            node.add_leaf(label, data=change)
+
+    def _render_meta(self, commit: Commit, message: str, file_count: int) -> None:
+        meta = Text()
+        meta.append(f"{message}\n\n", style="bold")
+        meta.append(f"{commit.short_sha} ", style="#e5c07b")
+        meta.append(f"{commit.author_name} ", style="bold")
+        meta.append(f"<{commit.author_email}>\n", style="#56b6c2")
+        meta.append(f"on {commit.authored_at.strftime('%d.%m.%Y at %H:%M')}\n", style="dim")
+        if commit.refs:
+            meta.append("refs: ", style="dim")
+            meta.append(", ".join(commit.refs), style="#56b6c2")
+            meta.append("\n")
+        meta.append(f"{file_count} file{'s' if file_count != 1 else ''} changed", style="dim")
+        self.query_one("#commit-meta", Static).update(meta)

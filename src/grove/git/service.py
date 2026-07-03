@@ -1,0 +1,75 @@
+"""Async wrapper around the git CLI. Read-only: every command here only inspects the repo."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
+from grove.git.models import Commit, FileChange, Ref
+from grove.git.refs import REFS_FORMAT, parse_refs
+
+
+class GitError(Exception):
+    def __init__(self, args: tuple[str, ...], returncode: int, stderr: str) -> None:
+        self.args_used = args
+        self.returncode = returncode
+        self.stderr = stderr
+        super().__init__(f"git {' '.join(args)} failed ({returncode}): {stderr.strip()}")
+
+
+class GitService:
+    def __init__(self, repo_path: str | Path) -> None:
+        self.repo_path = Path(repo_path)
+
+    async def _run(self, *args: str) -> str:
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            str(self.repo_path),
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            raise GitError(args, proc.returncode or -1, stderr.decode(errors="replace"))
+        return stdout.decode(errors="replace")
+
+    async def log(self, ref: str = "HEAD", *, limit: int = 300, skip: int = 0) -> list[Commit]:
+        output = await self._run(
+            "log",
+            "--topo-order",
+            "-z",
+            f"--format={LOG_FORMAT}",
+            f"--max-count={limit}",
+            f"--skip={skip}",
+            ref,
+            "--",
+        )
+        return parse_log(output)
+
+    async def refs(self) -> list[Ref]:
+        output = await self._run(
+            "for-each-ref",
+            f"--format={REFS_FORMAT}",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+        )
+        return parse_refs(output)
+
+    async def commit_message(self, sha: str) -> str:
+        return (await self._run("show", "-s", "--format=%B", sha)).strip()
+
+    async def commit_files(self, commit: Commit) -> list[FileChange]:
+        if commit.parents:
+            # Merge commits are diffed against the first parent, like JetBrains does.
+            output = await self._run(
+                "diff-tree", "-r", "-M", "-z", "--name-status", commit.parents[0], commit.sha
+            )
+            return parse_name_status(output)
+        output = await self._run(
+            "diff-tree", "-r", "-M", "-z", "--name-status", "--root", commit.sha
+        )
+        return parse_name_status(output, skip_sha=commit.sha)
