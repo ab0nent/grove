@@ -3,8 +3,9 @@
 Grove is a read-only git viewer with a small set of sanctioned mutations:
 switching branches (``switch_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
-and per-file housekeeping of local changes (``track_files``, ``untrack_files``,
-``delete_files``, ``rollback_files``).
+per-file housekeeping of local changes (``track_files``, ``untrack_files``,
+``delete_files``, ``rollback_files``), and committing local changes
+(``commit_changes``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -16,6 +17,7 @@ reviewable.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -235,6 +237,50 @@ class GitService:
             else:
                 await self._exec("restore", "--source=HEAD", "--staged", "--worktree", "--", path)
 
+    async def commit_changes(self, paths: Sequence[str], message: str) -> None:
+        """Commit uncommitted changes to *paths* — a sanctioned mutation (see
+        module docstring).
+
+        Uses ``git commit --only`` with an explicit pathspec, so exactly the
+        named files are committed regardless of index state — Grove still has
+        no general staging area. Untracked (``?``) paths are ``git add``-ed
+        first (and best-effort unstaged again if the commit then fails, so no
+        staged state lingers). Every path must have a committable change in the
+        current status; conflicted (``U``) paths are refused — resolve and
+        commit a merge outside Grove. The message must be non-empty (git would
+        otherwise try to open an editor, which a TUI can't host). Committing
+        creates history but destroys nothing, so no UI confirmation is needed
+        beyond the message prompt itself.
+        """
+        if not message.strip():
+            raise GitError(("commit",), 1, "refusing to commit with an empty message")
+        changes = {c.path: c for c in await self.status()}
+        blocked = sorted(
+            p for p in paths if p not in changes or changes[p].status == "U"
+        )
+        if blocked:
+            raise GitError(
+                ("commit",),
+                1,
+                "refusing to commit paths without committable changes: " + ", ".join(blocked),
+            )
+        untracked = [p for p in paths if changes[p].status == "?"]
+        if untracked:
+            await self._exec("add", "--", *untracked)
+        pathspec: list[str] = []
+        for path in paths:
+            old = changes[path].old_path
+            if old:
+                pathspec.append(old)  # a rename commits both ends
+            pathspec.append(path)
+        try:
+            await self._exec("commit", "--only", "--message", message, "--", *pathspec)
+        except GitError:
+            if untracked:
+                with contextlib.suppress(GitError):
+                    await self._exec("restore", "--staged", "--", *untracked)
+            raise
+
     async def stash_drop(self, entry: StashEntry) -> None:
         """Delete a stash entry — a sanctioned mutation (see module docstring).
 
@@ -377,6 +423,23 @@ class GitService:
         return [
             line for line in output.splitlines() if line.strip() and not line.endswith("/HEAD")
         ]
+
+    async def current_branch(self) -> str:
+        """Name of the checked-out branch, or ``"<sha> (detached)"`` on a detached HEAD."""
+        try:
+            name = (await self._run("rev-parse", "--abbrev-ref", "HEAD")).strip()
+        except GitError:
+            # unborn branch (repo without commits): rev-parse can't resolve
+            # HEAD, but the status header still names the branch
+            output = await self._run("status", "--porcelain=v2", "--branch", "-z")
+            for record in output.split("\0"):
+                if record.startswith("# branch.head "):
+                    return record.removeprefix("# branch.head ")
+            return ""
+        if name != "HEAD":
+            return name
+        sha = (await self._run("rev-parse", "--short", "HEAD")).strip()
+        return f"{sha} (detached)"
 
     async def refs(self) -> list[Ref]:
         output = await self._run(

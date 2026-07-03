@@ -45,6 +45,20 @@ async def test_commit_files_and_message(repo):
     assert await service.commit_message(root.sha) == "initial"
 
 
+async def test_current_branch_named_detached_and_unborn(repo, tmp_path_factory):
+    service = GitService(repo)
+    assert await service.current_branch() == "main"
+
+    git(repo, "checkout", "--detach")
+    detached = await service.current_branch()
+    assert detached.endswith(" (detached)")
+    git(repo, "checkout", "main")
+
+    unborn = tmp_path_factory.mktemp("unborn")
+    git(unborn, "init", "-b", "fresh")
+    assert await GitService(unborn).current_branch() == "fresh"
+
+
 async def test_git_error_on_bad_ref(repo):
     with pytest.raises(GitError):
         await GitService(repo).log("no-such-ref")
@@ -144,6 +158,49 @@ async def test_rollback_files_refuses_untracked_and_added(repo):
     await service.track_files(["new.txt"])
     with pytest.raises(GitError, match="refusing to roll back"):
         await service.rollback_files(["new.txt"])
+
+
+async def test_commit_changes_commits_only_named_paths(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "other.txt").write_text("left behind\n")
+    service = GitService(repo)
+    await service.commit_changes(["a.txt"], "edit a")
+    assert [(c.status, c.path) for c in await service.status()] == [("?", "other.txt")]
+    commits = await service.log(limit=1)
+    assert commits[0].subject == "edit a"
+    files = await service.commit_files(commits[0])
+    assert [(f.status, f.path) for f in files] == [("M", "a.txt")]
+
+
+async def test_commit_changes_handles_untracked_deleted_and_renamed(repo):
+    (repo / "new.txt").write_text("brand new\n")
+    (repo / "a.txt").unlink()
+    git(repo, "mv", "b.txt", "c.txt")
+    service = GitService(repo)
+    await service.commit_changes(["new.txt", "a.txt", "c.txt"], "reshuffle")
+    assert await service.status() == []
+    files = await service.commit_files((await service.log(limit=1))[0])
+    assert sorted((f.status, f.path) for f in files) == [
+        ("A", "new.txt"),
+        ("D", "a.txt"),
+        ("R", "c.txt"),
+    ]
+
+
+async def test_commit_changes_refuses_empty_message(repo):
+    (repo / "a.txt").write_text("edited\n")
+    with pytest.raises(GitError, match="empty message"):
+        await GitService(repo).commit_changes(["a.txt"], "   ")
+    assert (repo / "a.txt").read_text() == "edited\n"
+
+
+async def test_commit_changes_refuses_paths_without_changes(repo):
+    service = GitService(repo)
+    with pytest.raises(GitError, match="refusing to commit"):
+        await service.commit_changes(["a.txt"], "no change there")
+    with pytest.raises(GitError, match="refusing to commit"):
+        await service.commit_changes(["no-such.txt"], "missing")
+    assert (await service.log(limit=1))[0].subject == "merge feature/x"
 
 
 async def test_switch_branch_moves_head(repo):

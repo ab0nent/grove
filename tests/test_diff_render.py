@@ -89,7 +89,6 @@ async def test_s_toggles_split_mode_in_changes_tab(repo):
         await pilot.press("s")
         await pilot.pause(0.2)
         assert panel.mode == "split"
-        assert "split" in str(panel.border_subtitle)
         await pilot.press("s")
         await pilot.pause(0.2)
         assert panel.mode == "unified"

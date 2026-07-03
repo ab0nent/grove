@@ -40,6 +40,7 @@ def render_change(change: WorkingChange, selected: bool = False) -> Text:
 class ChangesListPanel(Vertical):
     BINDINGS = [
         ("space", "toggle_select", "Select"),
+        ("c", "commit", "Commit"),
         ("s", "stash", "Stash"),
         ("t", "track", "Add to VCS"),
         ("u", "untrack", "Untrack"),
@@ -55,6 +56,11 @@ class ChangesListPanel(Vertical):
 
     class Emptied(Message):
         pass
+
+    class BranchLoaded(Message):
+        def __init__(self, branch: str) -> None:
+            self.branch = branch
+            super().__init__()
 
     def __init__(self, git: GitService) -> None:
         super().__init__()
@@ -75,9 +81,15 @@ class ChangesListPanel(Vertical):
     async def refresh_status(self) -> None:
         try:
             changes = await self.git.status()
+            branch = await self.git.current_branch()
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git status")
             return
+        count = len(changes)
+        self.border_title = f"Changes — {count} file{'s' if count != 1 else ''}"
+        # posted before the no-change early return: an external checkout can
+        # move HEAD without touching the status, and the branch must still update
+        self.post_message(self.BranchLoaded(branch))
         if self._loaded and changes == self._changes:
             return  # nothing moved; don't disturb cursor or diff panel
         self._loaded = True
@@ -86,8 +98,6 @@ class ChangesListPanel(Vertical):
         previous_path = self._changes[row].path if 0 <= row < len(self._changes) else None
         self._changes = changes
         self._selected &= {change.path for change in changes}
-        count = len(changes)
-        self.border_title = f"Changes — {count} file{'s' if count != 1 else ''}"
         table.clear()
         for change in changes:
             table.add_row(
@@ -230,6 +240,52 @@ class ChangesListPanel(Vertical):
             return
         self.notify(done, timeout=3)
         self.refresh_status()
+
+    # statuses commit_changes accepts — everything but conflicted (U)
+    COMMITTABLE = {"A", "M", "D", "R", "T", "?"}
+
+    def action_commit(self) -> None:
+        from grove.widgets.commit_modal import CommitModal
+
+        eligible = {c.path for c in self._changes if c.status in self.COMMITTABLE}
+        # untracked files are only committed when explicitly marked — a
+        # commit-everything must not sweep in files the user never added
+        targets = sorted(self._selected & eligible) or [
+            c.path for c in self._changes if c.status in self.COMMITTABLE and c.status != "?"
+        ]
+        if not targets:
+            self.notify("Nothing to commit", timeout=2)
+            return
+        count = len(targets)
+        scope = "selected" if self._selected else "changed"
+        summary = f"Commit {count} {scope} file{'s' if count != 1 else ''}"
+
+        def on_message(message: str | None) -> None:
+            if message:
+                self._commit(targets, message)
+
+        self.app.push_screen(CommitModal(summary), on_message)
+
+    @work(exclusive=True, group="file-mutate")
+    async def _commit(self, paths: list[str], message: str) -> None:
+        try:
+            await self.git.commit_changes(paths, message)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git commit")
+            return
+        self._selected.clear()
+        count = len(paths)
+        self.notify(f"Committed {count} file{'s' if count != 1 else ''}", timeout=3)
+        self.refresh_status()
+        # a commit moves HEAD — reload the repo-side panes right away instead
+        # of waiting for the next auto-refresh poll
+        from grove.widgets.branch_tree import BranchTreePanel
+        from grove.widgets.commit_graph import CommitGraphPanel
+
+        for tree in self.app.query(BranchTreePanel):
+            tree.load_refs(keep_expanded=True)
+        for graph in self.app.query(CommitGraphPanel):
+            graph.reload()
 
     def action_stash(self) -> None:
         from grove.widgets.stash_modal import StashModal

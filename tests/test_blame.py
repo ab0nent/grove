@@ -101,9 +101,7 @@ async def test_a_toggles_annotations_in_changes_tab(repo):
             await pilot.pause(0.05)
         assert panel.annotate
         assert panel._blame  # a.txt is tracked: blame resolved
-        assert "annotations on" in str(panel.border_subtitle)
 
         await pilot.press("a")
         await pilot.pause(0.2)
         assert not panel.annotate
-        assert "annotations off" in str(panel.border_subtitle)

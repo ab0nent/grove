@@ -2,20 +2,22 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is read-only, with sanctioned exceptions in three areas: branch checkout, the
-stash, and per-file housekeeping of local changes (add to VCS / untrack / delete
-untracked / rollback).** It never
+**Grove is read-only, with sanctioned exceptions in four areas: branch checkout, the
+stash, per-file housekeeping of local changes (add to VCS / untrack / delete
+untracked / rollback), and committing local changes.** It never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
-`rollback_files`) that runs plain git with no force
+`rollback_files`, `commit_changes`) that runs plain git with no force
 flags, so git
 itself refuses to clobber conflicting uncommitted changes; every method is also
 restricted to the file statuses it applies to (add-to-VCS, for example, refuses paths
 git already tracks, so it can never stage edits to known files; deletion refuses
-tracked paths). The destructive operations git has nothing to refuse for — stash
+tracked paths; commit refuses conflicted paths and empty messages, and always commits
+an explicit list of files via `git commit --only`, so there is still no general
+staging area). The destructive operations git has nothing to refuse for — stash
 deletion, deleting untracked files, and rolling back changes — require confirmation
 in the UI (selective unstash adds its
 own guard, since `git restore` would overwrite silently).
@@ -24,7 +26,9 @@ Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Rem
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
 a colored commit-lane graph with ref labels and
 infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
-A Local Changes tab shows uncommitted files with a unified diff viewer.
+A Local Changes tab shows uncommitted files with a unified diff viewer; the
+checked-out branch is shown in the tab's bottom-right corner (e.g. `on main`),
+tracking checkouts made outside Grove too.
 
 ## Run
 
@@ -68,6 +72,13 @@ uncommitted changes to tracked files (`git restore` to HEAD, JetBrains "Rollback
 after a confirmation prompt — a rename is fully reverted (original restored, renamed
 copy removed). Tracked content is never deleted, and files git already tracks can't
 be re-added.
+
+Commit: in Local Changes, `c` commits the `space`-marked files (or, if none are
+marked, everything except untracked files) after prompting for a required commit
+message. Untracked files are committed only when explicitly marked — then they are
+added and committed in one step; a commit-everything never sweeps them in. Only the
+chosen files end up in the commit (`git commit --only`); conflicted files are
+refused. The new commit shows up in the Log tab immediately.
 
 Stash: in Local Changes, `space` marks/unmarks files and `s` stashes the marked files
 (or everything if none are marked) after prompting for an optional message —
@@ -114,10 +125,12 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 - Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`s` to stash
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
   delete a stash with confirmation), per-file local-changes housekeeping (`t` add
-  to VCS, `u` untrack, `x` delete untracked, `z` rollback)
+  to VCS, `u` untrack, `x` delete untracked, `z` rollback), committing (`c` on
+  marked files, or everything-but-untracked when none are marked; message required)
 
-Apart from branch checkout, the stash lifecycle, and per-file local-changes
-housekeeping, Grove stays a read-only viewer
-by design — no general staging, committing, or other mutating actions will be added.
+Apart from branch checkout, the stash lifecycle, per-file local-changes
+housekeeping, and committing, Grove stays a read-only viewer
+by design — no general staging (index manipulation), pushing, rebasing, or other
+mutating actions will be added.
 Possible future polish: CI status column, checkout of remote branches (creating a
 local tracking branch).

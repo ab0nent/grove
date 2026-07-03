@@ -145,8 +145,11 @@ class GroveApp(App):
         if repo_changed:
             self.query_one(BranchTreePanel).load_refs(keep_expanded=True)
             self.query_one(CommitGraphPanel).reload()
-        if worktree_changed:
+        if repo_changed or worktree_changed:
+            # repo changes too: the Changes panel title shows the current branch,
+            # which must track an external checkout even when status is unchanged
             self.query_one(ChangesView).refresh_status()
+        if worktree_changed:
             self.query_one(StashView).refresh_stashes()
 
     def compose(self) -> ComposeResult:

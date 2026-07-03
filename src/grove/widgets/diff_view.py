@@ -30,21 +30,18 @@ class DiffPanel(Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Diff"
-        self._update_subtitle()
 
-    def _update_subtitle(self) -> None:
-        annotations = "on" if self.annotate else "off"
-        self.border_subtitle = f"{self.mode} (s) · annotations {annotations} (a)"
+    def set_branch(self, branch: str) -> None:
+        """Show the checked-out branch in the bottom-right corner."""
+        self.border_subtitle = f"on {branch}" if branch else ""
 
     def action_toggle_layout(self) -> None:
         self.mode = "split" if self.mode == "unified" else "unified"
-        self._update_subtitle()
         if self.current_diff is not None:
             self._render_diff(self.current_diff)
 
     def action_toggle_annotations(self) -> None:
         self.annotate = not self.annotate
-        self._update_subtitle()
         if self.current_diff is None:
             return
         if self.annotate and self._blame is None and self._change is not None:
@@ -58,7 +55,6 @@ class DiffPanel(Vertical):
             self._blame = await self.git.blame(change.path)
         except GitError as error:
             self.annotate = False
-            self._update_subtitle()
             self.notify(error.stderr.strip() or str(error), severity="error", title="git blame")
             return
         if self.current_diff is not None:

@@ -126,6 +126,7 @@ async def test_changes_tab_end_to_end(repo):
         assert "3 files" in str(panel.border_title)
 
         diff_panel = app.query_one(DiffPanel)
+        assert str(diff_panel.border_subtitle) == "on main"
         await pilot.pause(0.3)
         assert diff_panel.current_diff is not None
         assert "a.txt" in str(diff_panel.border_title)
@@ -215,6 +216,66 @@ async def test_rollback_key_discards_changes(repo):
         assert (repo / "a.txt").read_text() == "one\nmore\n"
 
 
+async def test_commit_key_commits_marked_file(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "other.txt").write_text("not committed\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        await pilot.pause(0.5)
+        panel = app.query_one(ChangesListPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 2:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [
+            ("M", "a.txt"),
+            ("?", "other.txt"),
+        ]
+
+        await pilot.press("space")  # mark a.txt (cursor starts on it)
+        await pilot.press("c")  # commit modal
+        await pilot.pause(0.3)
+        await pilot.press(*"edit-a")  # type the message into the modal's input
+        await pilot.press("enter")
+        for _ in range(50):
+            if len(panel._changes) == 1:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("?", "other.txt")]
+        commits = await app.git.log(limit=1)
+        assert commits[0].subject == "edit-a"
+
+
+async def test_commit_key_without_marks_skips_untracked(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "other.txt").write_text("never added\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        await pilot.pause(0.5)
+        panel = app.query_one(ChangesListPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 2:
+                break
+            await pilot.pause(0.05)
+
+        await pilot.press("c")  # nothing marked: commit-all must leave '?' files alone
+        await pilot.pause(0.3)
+        await pilot.press(*"edit-a")
+        await pilot.press("enter")
+        for _ in range(50):
+            if len(panel._changes) == 1:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("?", "other.txt")]
+        assert (await app.git.log(limit=1))[0].subject == "edit-a"
+
+
 async def test_changes_tab_clean_repo_shows_empty_state(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
@@ -223,4 +284,6 @@ async def test_changes_tab_clean_repo_shows_empty_state(repo):
         await pilot.pause(0.5)
         panel = app.query_one(ChangesListPanel)
         assert "0 files" in str(panel.border_title)
-        assert app.query_one(DiffPanel).current_diff is None
+        diff_panel = app.query_one(DiffPanel)
+        assert diff_panel.current_diff is None
+        assert str(diff_panel.border_subtitle) == "on main"

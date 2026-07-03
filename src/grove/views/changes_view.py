@@ -40,3 +40,7 @@ class ChangesView(Horizontal):
     def on_changes_list_panel_emptied(self, message: ChangesListPanel.Emptied) -> None:
         message.stop()
         self.query_one(DiffPanel).show_empty()
+
+    def on_changes_list_panel_branch_loaded(self, message: ChangesListPanel.BranchLoaded) -> None:
+        message.stop()
+        self.query_one(DiffPanel).set_branch(message.branch)
