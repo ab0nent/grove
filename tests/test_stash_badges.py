@@ -33,17 +33,20 @@ def test_parse_stash_list():
 def test_parse_refs_track_field():
     lines = "\n".join(
         [
-            f"refs/heads/main\tmain\t{H}\t*\t[ahead 2, behind 5]",
-            f"refs/heads/clean\tclean\t{H}\t\t",
-            f"refs/heads/ahead\tahead\t{H}\t\t[ahead 1]",
-            f"refs/heads/dead\tdead\t{H}\t\t[gone]",
+            f"refs/heads/main\tmain\t{H}\t*\t[ahead 2, behind 5]\torigin/main",
+            f"refs/heads/clean\tclean\t{H}\t\t\torigin/clean",
+            f"refs/heads/ahead\tahead\t{H}\t\t[ahead 1]\torigin/ahead",
+            f"refs/heads/dead\tdead\t{H}\t\t[gone]\torigin/dead",
+            f"refs/heads/local\tlocal\t{H}\t\t\t",
         ]
     )
     refs = {r.name: r for r in parse_refs(lines)}
     assert (refs["main"].ahead, refs["main"].behind) == (2, 5)
+    assert refs["main"].upstream == "origin/main"
     assert (refs["clean"].ahead, refs["clean"].behind) == (0, 0)
     assert refs["ahead"].ahead == 1 and refs["ahead"].behind == 0
     assert refs["dead"].upstream_gone
+    assert refs["local"].upstream is None
 
 
 async def test_stash_push_is_blocked_but_list_allowed(repo):
@@ -86,6 +89,25 @@ async def test_service_refs_ahead_behind(repo, tmp_path_factory):
     assert refs["main"].ahead == 1
     assert refs["main"].behind == 0
     assert "origin/main" in refs
+
+
+async def test_refs_fall_back_to_same_named_origin_branch(repo, tmp_path_factory):
+    """Branches pushed without -u have no upstream config; counts must still
+    appear vs origin/<name> (JetBrains behavior)."""
+    remote = tmp_path_factory.mktemp("remote")
+    git(remote, "init", "--bare")
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "push", "origin", "main")  # note: no -u, so no upstream configured
+    (repo / "z.txt").write_text("z\n")
+    git(repo, "add", "z.txt")
+    git(repo, "commit", "-m", "local only")
+
+    refs = {r.name: r for r in await GitService(repo).refs()}
+    assert refs["main"].upstream is None
+    assert refs["main"].ahead == 1
+    assert refs["main"].behind == 0
+    # feature/x has no origin counterpart: untouched
+    assert refs["feature/x"].ahead == 0
 
 
 async def test_stash_tab_end_to_end(repo):

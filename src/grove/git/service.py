@@ -9,6 +9,7 @@ no matter what the UI layer does.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 from grove.git.blame import parse_blame
@@ -30,6 +31,7 @@ READONLY_COMMANDS = frozenset(
         "for-each-ref",
         "branch",
         "rev-parse",
+        "rev-list",
         "blame",
         "stash",
     }
@@ -202,7 +204,37 @@ class GitService:
             "refs/remotes",
             "refs/tags",
         )
-        return parse_refs(output)
+        refs = parse_refs(output)
+        return await self._augment_divergence(refs)
+
+    async def _augment_divergence(self, refs: list[Ref]) -> list[Ref]:
+        """For local branches with no configured upstream, fall back to the
+        same-named origin branch for ahead/behind counts (JetBrains behavior)."""
+        remote_names = {r.name for r in refs if r.kind == "remote"}
+        pending = [
+            (index, ref)
+            for index, ref in enumerate(refs)
+            if ref.kind == "local"
+            and ref.upstream is None
+            and f"origin/{ref.name}" in remote_names
+        ]
+        if not pending:
+            return refs
+        counts = await asyncio.gather(
+            *(self._divergence(ref.name, f"origin/{ref.name}") for _, ref in pending),
+            return_exceptions=True,
+        )
+        for (index, ref), result in zip(pending, counts):
+            if isinstance(result, tuple):
+                refs[index] = replace(ref, ahead=result[0], behind=result[1])
+        return refs
+
+    async def _divergence(self, local: str, remote: str) -> tuple[int, int]:
+        output = await self._run(
+            "rev-list", "--left-right", "--count", f"{local}...{remote}"
+        )
+        ahead, behind = output.split()
+        return int(ahead), int(behind)
 
     async def commit_message(self, sha: str) -> str:
         return (await self._run("show", "-s", "--format=%B", sha)).strip()

@@ -39,6 +39,8 @@ class Ref:
     """Commits behind the upstream (local branches only)."""
     upstream_gone: bool = False
     """The configured upstream branch no longer exists."""
+    upstream: str | None = None
+    """Short name of the configured upstream branch, if any."""
 
 
 @dataclass(frozen=True, slots=True)
