@@ -2,7 +2,7 @@
 
 import pytest
 
-from grove.git.service import GitError, GitService
+from grove.git.service import GitError, GitService, ReadOnlyViolation
 
 
 async def test_log_returns_topo_ordered_commits(repo):
@@ -47,3 +47,17 @@ async def test_commit_files_and_message(repo):
 async def test_git_error_on_bad_ref(repo):
     with pytest.raises(GitError):
         await GitService(repo).log("no-such-ref")
+
+
+async def test_readonly_guard_blocks_mutating_commands(repo):
+    service = GitService(repo)
+    for args in (
+        ("commit", "-m", "x"),
+        ("checkout", "main"),
+        ("add", "."),
+        ("stash",),
+        ("branch", "-d", "feature/x"),  # branch allowed only in --contains form
+    ):
+        with pytest.raises(ReadOnlyViolation):
+            await service._run(*args)
+    assert await service.branches_containing("HEAD")  # --contains form still works

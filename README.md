@@ -2,9 +2,15 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
+**Grove is strictly read-only.** It never touches your repository, index, or working
+tree — safe to point at anything. The git layer enforces this with a subcommand
+allowlist (`ReadOnlyViolation` is raised on any attempt to run a mutating command),
+so the guarantee is structural, not a convention.
+
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable), a colored commit-lane graph with ref labels and
 infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
+A Local Changes tab shows uncommitted files with a unified diff viewer.
 
 ## Run
 
@@ -35,5 +41,8 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 - M1 (done): read-only Log view — branch tree, commit graph, commit details
 - M2 (done): search/filter by text, hash, author; "in N branches"
 - M3 (done): Local Changes tab — status list + unified diff viewer
-- M4: actions — checkout, stage/unstage, stash, hunk rollback
-- Later: side-by-side diff toggle, syntax highlighting in diffs, CI status column
+
+Grove stays a read-only viewer by design — no checkout, staging, or other mutating
+actions will be added. Possible future polish: side-by-side diff toggle, syntax
+highlighting in diffs, auto-refresh on repo changes, re-truncate on resize,
+CI status column.

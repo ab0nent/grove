@@ -1,4 +1,10 @@
-"""Async wrapper around the git CLI. Read-only: every command here only inspects the repo."""
+"""Async wrapper around the git CLI.
+
+Grove is a read-only git viewer by design: it must never modify a repository,
+its index, or its working tree. Every git call goes through ``_run``, which
+rejects any subcommand not on the read-only allowlist — so the guarantee holds
+no matter what the UI layer does.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +15,16 @@ from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
 from grove.git.models import Commit, FileChange, Ref, WorkingChange
 from grove.git.refs import REFS_FORMAT, parse_refs
 from grove.git.status import parse_status
+
+
+# Grove's read-only contract: only inspection subcommands may run.
+READONLY_COMMANDS = frozenset(
+    {"log", "show", "diff", "diff-tree", "status", "for-each-ref", "branch", "rev-parse"}
+)
+
+
+class ReadOnlyViolation(Exception):
+    """Raised when something tries to run a git subcommand that could mutate the repo."""
 
 
 class GitError(Exception):
@@ -24,6 +40,12 @@ class GitService:
         self.repo_path = Path(repo_path)
 
     async def _run(self, *args: str, ok_returncodes: tuple[int, ...] = (0,)) -> str:
+        if not args or args[0] not in READONLY_COMMANDS:
+            raise ReadOnlyViolation(
+                f"git {args[0] if args else '<none>'!s} is not on the read-only allowlist"
+            )
+        if args[0] == "branch" and not any(a.startswith("--contains") for a in args):
+            raise ReadOnlyViolation("git branch is only allowed in --contains (listing) form")
         proc = await asyncio.create_subprocess_exec(
             "git",
             "-C",
