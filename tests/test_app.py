@@ -138,6 +138,23 @@ async def test_details_show_changed_files(repo):
         assert any("b.txt" in label for label in labels)  # merge vs first parent adds b.txt
 
 
+async def test_details_show_head_arrow_when_current_branch_shares_commit(repo):
+    subprocess.run(
+        ["git", "-C", str(repo), "checkout", "-b", "DD/test-branch-1"],
+        check=True,
+        capture_output=True,
+    )
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        await pilot.pause(0.2)
+        meta = str(app.query_one("#commit-meta", Static).render())
+        assert "HEAD -> DD/test-branch-1" in meta
+        assert "HEAD, DD/test-branch-1" not in meta
+        assert "main" in meta
+
+
 def test_main_exits_cleanly_without_git(monkeypatch, tmp_path, capsys):
     from grove.app import main
 

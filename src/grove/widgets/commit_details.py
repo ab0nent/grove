@@ -111,10 +111,11 @@ class CommitDetailsPanel(Vertical):
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:
         try:
-            message, files, branches = await asyncio.gather(
+            message, files, branches, current_branch = await asyncio.gather(
                 self.git.commit_message(commit.sha),
                 self.git.commit_files(commit),
                 self.git.branches_containing(commit.sha),
+                self.git.current_branch(),
             )
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
@@ -122,7 +123,7 @@ class CommitDetailsPanel(Vertical):
         if not self.query("#files-tree"):
             return  # children not mounted yet, or already unmounted at shutdown
         self._render_files(files)
-        self._render_meta(commit, message, len(files), branches)
+        self._render_meta(commit, message, len(files), branches, current_branch)
 
     def _render_files(self, files: list[FileChange]) -> None:
         tree = self.query_one("#files-tree", Tree)
@@ -146,7 +147,12 @@ class CommitDetailsPanel(Vertical):
             node.add_leaf(label, data=change)
 
     def _render_meta(
-        self, commit: Commit, message: str, file_count: int, branches: list[str]
+        self,
+        commit: Commit,
+        message: str,
+        file_count: int,
+        branches: list[str],
+        current_branch: str,
     ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
@@ -156,7 +162,7 @@ class CommitDetailsPanel(Vertical):
         meta.append(f"on {commit.authored_at.strftime('%d.%m.%Y at %H:%M')}\n", style="dim")
         if commit.refs:
             meta.append("refs: ", style="dim")
-            meta.append(", ".join(commit.refs), style="#56b6c2")
+            self._append_refs(meta, commit.refs, current_branch)
             meta.append("\n")
         if branches:
             meta.append(f"In {len(branches)} branch{'es' if len(branches) != 1 else ''}: ", style="dim")
@@ -167,3 +173,20 @@ class CommitDetailsPanel(Vertical):
             meta.append("\n")
         meta.append(f"{file_count} file{'s' if file_count != 1 else ''} changed", style="dim")
         self.query_one("#commit-meta", Static).update(meta)
+
+    def _append_refs(self, meta: Text, refs: tuple[str, ...], current_branch: str) -> None:
+        detached = current_branch.endswith(" (detached)")
+        skip_current = "HEAD" in refs and not detached and current_branch in refs
+        first = True
+        for ref in refs:
+            if skip_current and ref == current_branch:
+                continue
+            if not first:
+                meta.append(", ", style="#56b6c2")
+            first = False
+            if ref == "HEAD" and skip_current:
+                meta.append(f"HEAD -> {current_branch}", style="bold #e5c07b")
+            elif ref == "HEAD":
+                meta.append("HEAD", style="bold #e5c07b")
+            else:
+                meta.append(ref, style="#56b6c2")
