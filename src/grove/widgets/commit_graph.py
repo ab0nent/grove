@@ -121,6 +121,8 @@ class CommitGraphPanel(Vertical):
         Binding("s", "squash", "Squash",
                 tooltip="Squash the selected run of commits ending at HEAD into one "
                 "(unpushed commits only)"),
+        Binding("g", "summarize", "[AI] Summarize",
+                tooltip="Summarize the selected commit with AI"),
     ]
 
     class CommitSelected(Message):
@@ -308,6 +310,19 @@ class CommitGraphPanel(Vertical):
 
     def action_focus_search(self) -> None:
         self.query_one("#log-search", Input).focus()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "summarize" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
+
+    def action_summarize(self) -> None:
+        # the details panel already tracks the selected commit (via
+        # CommitSelected) and owns the summary cache and progress strip, so
+        # delegate instead of duplicating the AI worker here
+        from grove.widgets.commit_details import CommitDetailsPanel
+
+        self.screen.query_one(CommitDetailsPanel).action_summarize()
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()

@@ -229,8 +229,9 @@ enabled *and* the health check passes — otherwise the keys below report that A
 - **Commit message** — in the commit section under the Local Changes file list, the
   Generate button (or `ctrl+g`) drafts a message from the diff of the marked files
   and fills the editor.
-- **Commit summary** — in the Log tab, `g` on the selected commit shows a one/two-sentence
-  summary in the details pane (cached per commit).
+- **Commit summary** — in the Log tab, `g` on the selected commit (from the commit
+  graph or the details pane) shows a one/two-sentence summary in the details pane
+  (cached per commit).
 - **Working-tree summary** — in Local Changes, `g` summarizes all uncommitted changes
   as a notification.
 - **Branch name** — in the New Branch / Rename modal, type a short description and press

@@ -18,6 +18,7 @@ from grove.views.ai_view import AIView
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 from grove.views.stash_view import StashView
+from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.footer import GroveFooter
 
 
