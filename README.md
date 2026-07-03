@@ -220,11 +220,16 @@ Setup: install Ollama, then pull a small code model (the default):
 ollama pull qwen2.5-coder:3b
 ```
 
-Then open the AI tab (`4`), tick **Use Ollama**, and set the address and model
-(press Enter in a field to apply). Grove health-checks the endpoint automatically and
-shows the status; the settings persist to `~/.config/grove/config.json` (or
-`$XDG_CONFIG_HOME/grove/config.json`). The AI features only activate when the tab is
-enabled *and* the health check passes — otherwise the keys below report that AI is off.
+Then open the AI tab (`4`), tick **Use Ollama**, and set the address (press Enter in
+the field or the **Apply** button beside it). The model is a dropdown listing the
+models the server reports as pulled — Grove asks Ollama for them on every health
+check, and picking one applies immediately; if the configured model isn't pulled it
+stays selectable, flagged "not pulled". The tab also links to the Ollama docs
+(install, and pulling/running a model) — the links open in your browser. Grove
+health-checks the endpoint automatically and shows the status; the settings persist
+to `~/.config/grove/config.json` (or `$XDG_CONFIG_HOME/grove/config.json`). The AI
+features only activate when the tab is enabled *and* the health check passes —
+otherwise the keys below report that AI is off.
 
 - **Commit message** — in the commit section under the Local Changes file list, the
   `[AI] Generate message` button (or `ctrl+g`) drafts a message from the diff of the

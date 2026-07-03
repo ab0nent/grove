@@ -9,7 +9,7 @@ by simply constructing a new instance.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -32,6 +32,9 @@ class AIHealth:
     reachable: bool
     model_present: bool
     detail: str
+    models: list[str] = field(default_factory=list)
+    """Model names the server reported via ``/api/tags`` — feeds the AI tab's
+    model dropdown, so the user picks from what is actually pulled."""
 
 
 _COMMIT_PROMPT = """\
@@ -91,10 +94,10 @@ class AIService:
                 data = response.json()
         except (httpx.HTTPError, ValueError):
             return AIHealth(False, False, "Ollama not reachable at this address")
-        names = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
+        names = [m["name"] for m in data.get("models", []) if isinstance(m, dict) and m.get("name")]
         if self._model_in(names):
-            return AIHealth(True, True, f"Connected — {self.model} ready")
-        return AIHealth(True, False, f"Connected, but model '{self.model}' is not pulled")
+            return AIHealth(True, True, f"Connected — {self.model} ready", names)
+        return AIHealth(True, False, f"Connected, but model '{self.model}' is not pulled", names)
 
     def _model_in(self, names: list[str]) -> bool:
         """Match the configured model against Ollama's tag list, tolerating an omitted

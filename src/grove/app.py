@@ -133,7 +133,12 @@ class GroveApp(App):
     }
     #ai-help {
         color: $text-muted;
+    }
+    #ai-docs {
+        color: $text-muted;
+        margin-top: 1;
         margin-bottom: 1;
+        link-color: $primary;
     }
     #ai-form .ai-label {
         margin-top: 1;
@@ -141,6 +146,22 @@ class GroveApp(App):
     }
     #ai-form Input {
         background: $boost;
+    }
+    #ai-address-row {
+        height: auto;
+        align-vertical: middle;
+    }
+    #ai-address-row Input {
+        width: 1fr;
+    }
+    #ai-apply {
+        margin-left: 1;
+        min-width: 9;
+    }
+    #ai-apply:focus {
+        /* the default is `bold reverse`, which reads as the button turning white
+           and staying that way after a click — keep focus visible via bold only */
+        text-style: bold;
     }
     #ai-status {
         margin-top: 1;
@@ -172,6 +193,9 @@ class GroveApp(App):
         self.ai = AIService(self.config)
         self.ai_available = False
         self.ai_health_detail = ""
+        # model names the last health check saw on the server — feeds the AI
+        # tab's model dropdown
+        self.ai_models: list[str] = []
 
     def on_mount(self) -> None:
         self.set_interval(self.POLL_INTERVAL, self._poll)
@@ -304,11 +328,13 @@ class GroveApp(App):
         if not self.config.ai_enabled:
             self.ai_available = False
             self.ai_health_detail = ""
+            self.ai_models = []
             self._render_ai_status()
             return
         health = await self.ai.health_check()
         self.ai_available = health.reachable and health.model_present
         self.ai_health_detail = health.detail
+        self.ai_models = health.models
         self._render_ai_status()
 
     def _render_ai_status(self) -> None:

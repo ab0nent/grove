@@ -41,6 +41,16 @@ async def test_health_matches_omitted_latest_tag():
     assert health.model_present
 
 
+async def test_health_reports_available_models():
+    def handler(request):
+        return httpx.Response(
+            200, json={"models": [{"name": "qwen2.5-coder:3b"}, {"name": "llama3.2:3b"}]}
+        )
+
+    health = await service(handler).health_check()
+    assert health.models == ["qwen2.5-coder:3b", "llama3.2:3b"]
+
+
 async def test_health_unreachable():
     def handler(request):
         raise httpx.ConnectError("refused", request=request)
