@@ -2,10 +2,12 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is strictly read-only.** It never touches your repository, index, or working
-tree — safe to point at anything. The git layer enforces this with a subcommand
-allowlist (`ReadOnlyViolation` is raised on any attempt to run a mutating command),
-so the guarantee is structural, not a convention.
+**Grove is read-only, with one exception: branch checkout.** It never otherwise
+touches your repository, index, or working tree. The git layer enforces this with a
+subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a mutating
+command), so the guarantee is structural, not a convention. Checkout is the single
+sanctioned mutation: a dedicated `switch_branch` method runs plain `git switch`
+(no force flags), so git itself refuses to clobber conflicting uncommitted changes.
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -37,6 +39,9 @@ chars), `author:name`, or `code:string` — pickaxe search (`git log -S`) for th
 commits that introduced or removed a string. Enter applies the filter, Escape
 clears it.
 
+Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
+if uncommitted changes conflict; remote branches and tags are not checkout-able).
+
 Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane
 follows the highlighted commit; press `f` to switch it to all files that differ
@@ -67,5 +72,8 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   branches vs their upstream, current-branch surfacing, re-truncation on resize,
   capped graph width for very wide histories
 
-Grove stays a read-only viewer by design — no checkout, staging, or other mutating
-actions will be added. Possible future polish: CI status column.
+- Post-M3 (continued): branch checkout (`o`) — the single sanctioned mutation
+
+Apart from branch checkout, Grove stays a read-only viewer by design — no staging,
+stash apply, or other mutating actions will be added. Possible future polish: CI
+status column, checkout of remote branches (creating a local tracking branch).

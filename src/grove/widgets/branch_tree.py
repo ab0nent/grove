@@ -31,6 +31,7 @@ def group_by_prefix(refs: list[Ref]) -> dict:
 class BranchTreePanel(Vertical):
     BINDINGS = [
         ("c", "compare", "Compare with HEAD"),
+        ("o", "checkout", "Checkout"),
         ("y", "copy_branch", "Copy name"),
     ]
 
@@ -143,6 +144,31 @@ class BranchTreePanel(Vertical):
         if node is not None and node.data:
             self.app.copy_to_clipboard(node.data)
             self.notify(f"Copied {node.data}", timeout=2)
+
+    def action_checkout(self) -> None:
+        node = self.query_one(Tree).cursor_node
+        name = node.data if node is not None else None
+        ref = next((r for r in self._refs if r.name == name), None) if name != "HEAD" else None
+        if ref is None:
+            self.notify("Select a branch to check out", timeout=3)
+            return
+        if ref.kind != "local":
+            self.notify("Checkout is only supported for local branches", timeout=3)
+            return
+        if ref.is_head:
+            self.notify(f"Already on {ref.name}", timeout=2)
+            return
+        self._checkout(ref.name)
+
+    @work(exclusive=True, group="checkout")
+    async def _checkout(self, branch: str) -> None:
+        try:
+            await self.git.switch_branch(branch)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="checkout")
+            return
+        self.notify(f"Checked out {branch}", timeout=3)
+        self.app.action_refresh()  # HEAD moved: reload branches, log, and local changes now
 
     def action_compare(self) -> None:
         from grove.widgets.compare_screen import CompareScreen

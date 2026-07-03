@@ -54,6 +54,7 @@ async def test_readonly_guard_blocks_mutating_commands(repo):
     for args in (
         ("commit", "-m", "x"),
         ("checkout", "main"),
+        ("switch", "main"),  # switch is sanctioned only via switch_branch, never via _run
         ("add", "."),
         ("stash",),
         ("branch", "-d", "feature/x"),  # branch allowed only in --contains form
@@ -61,3 +62,20 @@ async def test_readonly_guard_blocks_mutating_commands(repo):
         with pytest.raises(ReadOnlyViolation):
             await service._run(*args)
     assert await service.branches_containing("HEAD")  # --contains form still works
+
+
+async def test_switch_branch_moves_head(repo):
+    service = GitService(repo)
+    await service.switch_branch("feature/x")
+    head = (await service._run("rev-parse", "--abbrev-ref", "HEAD")).strip()
+    assert head == "feature/x"
+
+
+async def test_switch_branch_refuses_to_clobber_local_changes(repo):
+    # a.txt differs between main and feature/x, so an uncommitted edit must block the switch
+    (repo / "a.txt").write_text("uncommitted edit\n")
+    with pytest.raises(GitError):
+        await GitService(repo).switch_branch("feature/x")
+    head = (await GitService(repo)._run("rev-parse", "--abbrev-ref", "HEAD")).strip()
+    assert head == "main"
+    assert (repo / "a.txt").read_text() == "uncommitted edit\n"

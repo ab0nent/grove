@@ -8,7 +8,7 @@ Grove is a JetBrains-style Git tool window for the terminal, built with Textual 
 
 When a change adds, removes, or alters user-visible behavior (features, keys, layout) or architecture, update README.md and this file in the same change — don't let them drift.
 
-**Grove is strictly read-only by design.** It must never mutate a repository, index, or working tree — no checkout, staging, stash-apply, or similar features will be added. This is enforced structurally: every git call goes through `GitService._run` (`src/grove/git/service.py`), which raises `ReadOnlyViolation` for any subcommand not on the `READONLY_COMMANDS` allowlist (with extra guards for `branch` and `stash`, which have mutating forms). Keep this guarantee intact when adding features.
+**Grove is read-only by design, with one sanctioned exception: branch checkout.** It must never otherwise mutate a repository, index, or working tree — no staging, stash-apply, or similar features will be added. This is enforced structurally: every git call goes through `GitService._run` (`src/grove/git/service.py`), which raises `ReadOnlyViolation` for any subcommand not on the `READONLY_COMMANDS` allowlist (with extra guards for `branch` and `stash`, which have mutating forms). Checkout is the one exception: `GitService.switch_branch` bypasses the allowlist via `_exec` and runs plain `git switch` with no force flags, so git itself refuses to clobber conflicting local changes. Never add mutating subcommands to `READONLY_COMMANDS` or widen `_run`; any future sanctioned mutation must be its own explicit, documented method like `switch_branch`.
 
 ## Commands
 

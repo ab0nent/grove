@@ -1,9 +1,11 @@
 """Async wrapper around the git CLI.
 
-Grove is a read-only git viewer by design: it must never modify a repository,
-its index, or its working tree. Every git call goes through ``_run``, which
-rejects any subcommand not on the read-only allowlist — so the guarantee holds
-no matter what the UI layer does.
+Grove is a read-only git viewer with one sanctioned exception: switching
+branches (``switch_branch``). Every other git call goes through ``_run``,
+which rejects any subcommand not on the read-only allowlist — so the
+guarantee holds no matter what the UI layer does. New mutations must not be
+added to the allowlist; give them their own explicit, documented method like
+``switch_branch`` so each exception stays visible and reviewable.
 """
 
 from __future__ import annotations
@@ -63,6 +65,9 @@ class GitService:
             raise ReadOnlyViolation("git branch is only allowed in --contains (listing) form")
         if args[0] == "stash" and (len(args) < 2 or args[1] != "list"):
             raise ReadOnlyViolation("git stash is only allowed in list form")
+        return await self._exec(*args, ok_returncodes=ok_returncodes)
+
+    async def _exec(self, *args: str, ok_returncodes: tuple[int, ...] = (0,)) -> str:
         proc = await asyncio.create_subprocess_exec(
             "git",
             "-C",
@@ -75,6 +80,16 @@ class GitService:
         if proc.returncode not in ok_returncodes:
             raise GitError(args, proc.returncode or -1, stderr.decode(errors="replace"))
         return stdout.decode(errors="replace")
+
+    async def switch_branch(self, branch: str) -> None:
+        """Check out *branch* — the single sanctioned mutation in Grove.
+
+        Deliberately bypasses the read-only allowlist (via ``_exec``): every
+        other operation stays read-only, and this one uses plain ``git switch``
+        with no force flags, so git itself refuses to clobber uncommitted
+        changes that would conflict.
+        """
+        await self._exec("switch", branch)
 
     async def log(
         self,

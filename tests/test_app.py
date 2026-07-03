@@ -1,5 +1,7 @@
 """Headless end-to-end tests of the Textual app via the test pilot."""
 
+import subprocess
+
 from textual.widgets import DataTable, Static, Tree
 
 from grove.app import GroveApp
@@ -58,6 +60,70 @@ async def test_branch_selection_filters_log(repo):
         await pilot.pause(0.3)
         assert table.row_count == 2  # initial + add b
         assert graph.border_title == "Log: feature/x"
+
+
+def find_node(node, data):
+    if node.data == data:
+        return node
+    for child in node.children:
+        found = find_node(child, data)
+        if found is not None:
+            return found
+    return None
+
+
+async def reveal(pilot, tree, node):
+    parent = node.parent
+    while parent is not None:
+        parent.expand()
+        parent = parent.parent
+    await pilot.pause()  # let the tree re-lay out the newly visible lines
+    tree.move_cursor(node)
+    await pilot.pause()
+
+
+def current_branch(repo):
+    result = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"],
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+async def test_checkout_switches_branch(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        panel = app.query_one(BranchTreePanel)
+        tree = panel.query_one(Tree)
+        node = find_node(tree.root, "feature/x")
+        assert node is not None
+        await reveal(pilot, tree, node)
+        panel.action_checkout()
+        for _ in range(50):
+            if current_branch(repo) == "feature/x":
+                break
+            await pilot.pause(0.05)
+        assert current_branch(repo) == "feature/x"
+
+
+async def test_checkout_rejects_remote_and_head_nodes(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        panel = app.query_one(BranchTreePanel)
+        tree = panel.query_one(Tree)
+        # tags are not checkout-able (would detach HEAD); HEAD leaf is not a branch
+        for data in ("v0.1", "HEAD"):
+            node = find_node(tree.root, data)
+            assert node is not None
+            await reveal(pilot, tree, node)
+            panel.action_checkout()
+            await pilot.pause(0.2)
+            assert current_branch(repo) == "main"
 
 
 async def test_details_show_changed_files(repo):
