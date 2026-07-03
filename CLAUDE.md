@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Grove is a JetBrains-style Git tool window for the terminal, built with Textual (Python 3.12+, managed with uv). It is a personal side project.
 
+When a change adds, removes, or alters user-visible behavior (features, keys, layout) or architecture, update README.md and this file in the same change — don't let them drift.
+
 **Grove is strictly read-only by design.** It must never mutate a repository, index, or working tree — no checkout, staging, stash-apply, or similar features will be added. This is enforced structurally: every git call goes through `GitService._run` (`src/grove/git/service.py`), which raises `ReadOnlyViolation` for any subcommand not on the `READONLY_COMMANDS` allowlist (with extra guards for `branch` and `stash`, which have mutating forms). Keep this guarantee intact when adding features.
 
 ## Commands

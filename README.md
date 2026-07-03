@@ -8,7 +8,8 @@ allowlist (`ReadOnlyViolation` is raised on any attempt to run a mutating comman
 so the guarantee is structural, not a convention.
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
-grouped by `/` prefixes, filterable), a colored commit-lane graph with ref labels and
+grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
+a colored commit-lane graph with ref labels and
 infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
 A Local Changes tab shows uncommitted files with a unified diff viewer.
 
@@ -22,9 +23,9 @@ Keys: `1`/`2`/`3` switch tabs (Local Changes / Log / Stash), arrows to navigate,
 `h` file history, `y` copy (commit hash / branch name / file path, `Y` commit subject),
 `s` toggle unified/side-by-side diff, `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
-its changed files and metadata; double-click (or `d`) on a file in Commit Details
-opens that file's diff for the commit in a modal — close it with `Esc`, `q`, or the
-`✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
+its changed files and metadata; double-click (or `d`) on a file in any files pane
+(Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
+it with `Esc`, `q`, or the `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
 
 Grove auto-refreshes: every few seconds it fingerprints HEAD, refs, and the working
 tree, and reloads only the panes whose data actually changed — cursor positions and
@@ -63,7 +64,8 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   --follow`), copy actions, syntax highlighting + intraline word-diff in diffs,
   unified/side-by-side toggle, blame annotations toggle, pickaxe search (`code:`),
   branch compare (`c`), read-only Stash tab, ahead/behind (`↑`/`↓`) badges on local
-  branches vs their upstream
+  branches vs their upstream, current-branch surfacing, re-truncation on resize,
+  capped graph width for very wide histories
 
 Grove stays a read-only viewer by design — no checkout, staging, or other mutating
-actions will be added. Possible future polish: re-truncate on resize, CI status column.
+actions will be added. Possible future polish: CI status column.
