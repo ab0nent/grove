@@ -98,7 +98,11 @@ arrows to navigate, `/` search, `h` file history,
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
 footer with the tab keys; there is no manual refresh key — refresh is automatic, see
-below). Selecting a branch filters the log; selecting a commit shows
+below). Quitting always asks for confirmation first: `q`, `Escape` (when nothing
+more local consumes it — modals, the commit editor, and the search/filter inputs
+use Escape to dismiss or clear themselves first), and the `✕ quit` control in the
+top-right corner all open the same stay-or-exit prompt (`Enter` exits, `Esc` stays).
+Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; double-click (or `d`) on a file in any files pane
 (Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
 it with `Esc`, `q`, or the `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.

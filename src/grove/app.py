@@ -8,7 +8,8 @@ from pathlib import Path
 
 from textual import work
 from textual.app import App, ComposeResult
-from textual.widgets import TabbedContent, TabPane
+from textual.binding import Binding
+from textual.widgets import Static, TabbedContent, TabPane
 
 from grove.ai import AIService
 from grove.config import GroveConfig
@@ -25,6 +26,19 @@ class GroveApp(App):
     POLL_INTERVAL = 3.0
 
     CSS = """
+    Screen {
+        layers: base overlay;
+    }
+    #quit-corner {
+        layer: overlay;
+        dock: right;
+        width: auto;
+        height: 1;
+        color: $text-muted;
+    }
+    #quit-corner:hover {
+        color: $text;
+    }
     BranchTreePanel {
         width: 24%;
         min-width: 24;
@@ -138,7 +152,8 @@ class GroveApp(App):
         ("2", "show_tab('tab-log')", "Log"),
         ("3", "show_tab('tab-stash')", "Stash"),
         ("4", "show_tab('tab-ai')", "AI"),
-        ("q", "quit", "Quit"),
+        ("q", "confirm_quit", "Quit"),
+        Binding("escape", "confirm_quit", "Quit", show=False),
     ]
 
     def __init__(self, repo_path: Path) -> None:
@@ -202,6 +217,9 @@ class GroveApp(App):
                 yield StashView(self.git)
             with TabPane("AI", id="tab-ai"):
                 yield AIView()
+        # overlay layer: sits on the empty right end of the tab bar row without
+        # taking layout space; same link-action pattern as the modal ✕ close controls
+        yield Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
         yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
@@ -212,6 +230,18 @@ class GroveApp(App):
         elif event.pane.id == "tab-ai":
             # re-check Ollama each time the tab is opened (no-op when disabled)
             self.refresh_ai_health()
+
+    def action_confirm_quit(self) -> None:
+        """Quit behind a yes/no modal — bound to q/escape and the ✕ corner control."""
+        if len(self.screen_stack) > 1:
+            return  # a modal is already up (possibly this one) — don't stack another
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self.exit()
+
+        self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
     def action_show_tab(self, pane_id: str) -> None:
         from textual.css.query import NoMatches

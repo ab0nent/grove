@@ -155,6 +155,46 @@ async def test_details_show_head_arrow_when_current_branch_shares_commit(repo):
         assert "main" in meta
 
 
+async def test_quit_asks_for_confirmation(repo):
+    from grove.widgets.confirm_modal import ConfirmModal
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+
+        # q opens the confirmation instead of quitting; escape stays in the app
+        await pilot.press("q")
+        assert isinstance(app.screen, ConfirmModal)
+        # a second q must not stack another modal on top
+        await pilot.press("q")
+        assert len(app.screen_stack) == 2
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, ConfirmModal)
+        assert app.is_running
+
+        # escape at the top level asks the same question; enter confirms and quits
+        await pilot.press("escape")
+        assert isinstance(app.screen, ConfirmModal)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app._exit
+
+
+async def test_quit_corner_control_asks_for_confirmation(repo):
+    from grove.widgets.confirm_modal import ConfirmModal
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        await pilot.click("#quit-corner", offset=(1, 0))  # hit the ✕ glyph
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmModal)
+        await pilot.press("escape")
+
+
 def test_main_exits_cleanly_without_git(monkeypatch, tmp_path, capsys):
     from grove.app import main
 

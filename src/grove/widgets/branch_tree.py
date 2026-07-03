@@ -8,6 +8,7 @@ from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import Input, Tree
 
@@ -64,6 +65,16 @@ class BranchTreePanel(Vertical):
         self.border_title = "Branches"
         self.load_refs()
 
+    def on_key(self, event) -> None:
+        # escape in the filter clears it and returns to the tree, rather than
+        # bubbling up to the app's quit-confirmation binding
+        filter_input = self.query_one("#branch-filter", Input)
+        if event.key == "escape" and filter_input.has_focus:
+            event.stop()
+            if filter_input.value:
+                filter_input.value = ""
+            self.query_one(Tree).focus()
+
     @work(exclusive=True)
     async def load_refs(self, keep_expanded: bool = False) -> None:
         try:
@@ -71,7 +82,10 @@ class BranchTreePanel(Vertical):
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git refs")
             return
-        self._rebuild(self.query_one(Input).value, keep_expanded=keep_expanded)
+        try:
+            self._rebuild(self.query_one(Input).value, keep_expanded=keep_expanded)
+        except NoMatches:
+            return  # app teardown can prune children while git runs; any may be gone
 
     def _expanded_paths(self) -> set[tuple[str, ...]]:
         expanded: set[tuple[str, ...]] = set()

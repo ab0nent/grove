@@ -9,6 +9,7 @@ from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
@@ -124,6 +125,12 @@ class ChangesListPanel(Vertical):
         # posted before the no-change early return: an external checkout can
         # move HEAD without touching the status, and the branch must still update
         self.post_message(self.BranchLoaded(branch))
+        try:
+            self._apply_status(changes)
+        except NoMatches:
+            return  # app teardown can prune children while git runs; any may be gone
+
+    def _apply_status(self, changes: list[WorkingChange]) -> None:
         # the commit section and legend only show when there is something to
         # commit; the AI-draft button can appear later (health check finishes
         # after mount)

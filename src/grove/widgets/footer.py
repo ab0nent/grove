@@ -22,7 +22,7 @@ class GroveFooter(Footer):
             widget
             for widget in widgets
             if isinstance(widget, FooterKey)
-            and (widget.action.startswith("show_tab") or widget.action == "quit")
+            and (widget.action.startswith("show_tab") or widget.action == "confirm_quit")
         ]
         for widget in widgets:
             if widget not in right_keys:
