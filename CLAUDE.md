@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Grove is a JetBrains-style Git tool window for the terminal, built with Textual (Python 3.12+, managed with uv). It is a personal side project.
+
+**Grove is strictly read-only by design.** It must never mutate a repository, index, or working tree — no checkout, staging, stash-apply, or similar features will be added. This is enforced structurally: every git call goes through `GitService._run` (`src/grove/git/service.py`), which raises `ReadOnlyViolation` for any subcommand not on the `READONLY_COMMANDS` allowlist (with extra guards for `branch` and `stash`, which have mutating forms). Keep this guarantee intact when adding features.
+
+## Commands
+
+```sh
+uv sync                                  # install deps
+uv run grove [path-to-repo]              # run the app (defaults to cwd)
+uv run pytest                            # run all tests
+uv run pytest tests/test_graph.py        # run one test file
+uv run pytest tests/test_app.py -k name  # run one test by name
+uv run ruff check src tests             # lint (line-length 100)
+```
+
+## Architecture
+
+Two layers with a hard boundary:
+
+- `src/grove/git/` — pure git layer: **no Textual imports allowed**. Contains `GitService` (async subprocess wrapper around the git CLI — never libgit2/bindings), parsers (`log.py`, `refs.py`, `status.py`, `stash.py`, `blame.py`), dataclass models (`models.py`), and the lane-graph algorithm (`graph.py`).
+- `src/grove/widgets/` and `src/grove/views/` — the Textual UI. `views/` are the three tab panes (Local Changes / Log / Stash); `widgets/` are panels, modals, and the shared diff renderer (`diff_render.py`, used by both the diff panel and modal diff screens).
+
+`GroveApp` (`src/grove/app.py`) wires it together: tabs, global bindings, CSS, and auto-refresh — a 3-second poll calls `GitService.fingerprint()` (HEAD+refs vs status+stashes) and reloads only the panes whose fingerprint changed, preserving cursor/expansion state.
+
+The commit graph is chunk-loaded (300 commits per `git log` call, `--topo-order`); `GraphBuilder` keeps lane state across chunks so the graph stays continuous during infinite scroll.
+
+## Testing
+
+Tests are headless: git-layer tests build throwaway repos via the `repo` fixture in `tests/conftest.py` (the fixture's `git()` helper may mutate — it sets up test repos, it doesn't go through `GitService`); UI tests drive `GroveApp` end-to-end with Textual's test pilot (`app.run_test()`), polling for async population rather than asserting immediately.
+
+## Textual gotchas (learned the hard way)
+
+- Never name a widget method `_render` — it overrides `Widget._render()` and breaks painting with a TypeError.
+- Setting `TabbedContent.active` programmatically gets reverted by `TabPane.Focused` if a widget in the old (now hidden) pane keeps focus — move focus into the target pane in the same action (see `GroveApp.action_show_tab`).
+- Panel key bindings only fire when focus is inside that panel — never `focus()` another widget as a side effect of selection.
+- Modal screens must embed their own `Footer`; the app footer is covered while a modal is open, so keys become undiscoverable otherwise.
