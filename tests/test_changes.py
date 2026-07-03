@@ -374,6 +374,36 @@ async def test_generate_button_hidden_without_ai(repo, monkeypatch, tmp_path):
         assert panel.query_one("#commit-generate", Button).display is False
 
 
+async def test_ai_footer_keys_hidden_without_ai(repo, monkeypatch, tmp_path):
+    from textual.widgets._footer import FooterKey
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))  # fresh config: AI off
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _changes_panel(app, pilot, 1)
+
+        def ai_keys():
+            return [
+                key for key in app.query(FooterKey)
+                if key.action in ("summarize", "generate", "suggest")
+            ]
+
+        assert app.ai_available is False
+        assert ai_keys() == []
+        # simulate the health check succeeding: the keys must appear...
+        app.ai_available = True
+        app._render_ai_status()
+        await pilot.pause(0.4)
+        assert ai_keys()
+        # ...and vanish again when AI is lost
+        app.ai_available = False
+        app._render_ai_status()
+        await pilot.pause(0.4)
+        assert ai_keys() == []
+
+
 async def test_commit_and_push_opens_push_confirmation(repo):
     from grove.widgets.confirm_modal import ConfirmModal
 

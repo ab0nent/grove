@@ -18,7 +18,7 @@ class ChangesView(Horizontal):
                 tooltip="Switch the diff between unified and side-by-side layout"),
         Binding("a", "toggle_annotations", "Annotate",
                 tooltip="Toggle per-line blame annotations (date, author, commit)"),
-        Binding("g", "summarize", "AI summary",
+        Binding("g", "summarize", "[AI] Summary",
                 tooltip="Summarize the working-tree changes with AI"),
     ]
 
@@ -27,6 +27,11 @@ class ChangesView(Horizontal):
 
     def action_toggle_annotations(self) -> None:
         self.query_one(DiffPanel).action_toggle_annotations()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "summarize" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
 
     def action_summarize(self) -> None:
         if not self.app.ai_available:

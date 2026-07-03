@@ -66,7 +66,7 @@ class CommitDetailsPanel(Vertical):
                 tooltip="Open the selected file's diff in a modal"),
         Binding("h", "file_history", "History",
                 tooltip="Show the selected file's commit history"),
-        Binding("g", "summarize", "Summarize",
+        Binding("g", "summarize", "[AI] Summarize",
                 tooltip="Summarize this commit with AI"),
     ]
 
@@ -116,6 +116,11 @@ class CommitDetailsPanel(Vertical):
         change = self._cursor_change()
         if change is not None:
             self.app.push_screen(FileHistoryScreen(self.git, change.path))
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "summarize" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
 
     def action_summarize(self) -> None:
         if not self.app.ai_available:

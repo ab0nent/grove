@@ -316,6 +316,9 @@ class GroveApp(App):
 
         for panel in self.query(CommitPanel):
             panel.refresh_ai_gate()
+        # and the AI footer keys (generate/summarize/suggest): their
+        # check_action gates re-evaluate on a bindings refresh
+        self.screen.refresh_bindings()
 
 
 def main() -> None:

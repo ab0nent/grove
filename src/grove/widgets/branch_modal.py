@@ -27,7 +27,7 @@ class BranchNameModal(ModalScreen[str | None]):
         # would otherwise win the key and keep "enter" out of the footer
         Binding("enter", "confirm", "OK", priority=True,
                 tooltip="Confirm the branch name"),
-        Binding("ctrl+g", "suggest", "Suggest", priority=True,
+        Binding("ctrl+g", "suggest", "[AI] Suggest", priority=True,
                 tooltip="Suggest a branch name with AI from what you typed"),
         Binding("escape", "cancel", "Cancel",
                 tooltip="Close without touching any branch"),
@@ -79,6 +79,11 @@ class BranchNameModal(ModalScreen[str | None]):
         name = self.query_one(Input).value.strip()
         if name:
             self.dismiss(name)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "suggest" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
 
     def action_suggest(self) -> None:
         if not self.app.ai_available:

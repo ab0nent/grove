@@ -18,8 +18,15 @@ class GroveFooter(Footer):
 
     def compose(self) -> ComposeResult:
         # hover tooltips come from each Binding's own tooltip= (Footer passes
-        # them through to the keys) — define them at the binding, not here
-        widgets = list(super().compose())
+        # them through to the keys) — define them at the binding, not here.
+        # Keys whose check_action gate said no (the AI keys while AI is off)
+        # come back disabled (Footer marks them with the -disabled class, not
+        # the disabled reactive); hide them outright instead of graying them.
+        widgets = [
+            widget
+            for widget in super().compose()
+            if not (isinstance(widget, FooterKey) and widget.has_class("-disabled"))
+        ]
         right_keys = [
             widget
             for widget in widgets

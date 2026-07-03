@@ -21,7 +21,7 @@ class CommitPanel(Vertical):
         # priority: a focused TextArea would otherwise swallow the chords
         Binding("ctrl+s", "commit", "Commit", priority=True,
                 tooltip="Commit the marked files with this message"),
-        Binding("ctrl+g", "generate", "Generate", priority=True,
+        Binding("ctrl+g", "generate", "[AI] Generate", priority=True,
                 tooltip="Draft a commit message with AI from the marked files' diff"),
         Binding("escape", "leave", "Back to files", priority=True,
                 tooltip="Return focus to the file list"),
@@ -71,7 +71,8 @@ class CommitPanel(Vertical):
                 tooltip="Commit the marked files, then push the current branch",
             )
             yield Button(
-                "Generate", id="commit-generate", compact=True,
+                # \[ — button labels parse markup, a bare [AI] would be eaten as a tag
+                r"\[AI] Generate", id="commit-generate", compact=True,
                 tooltip="Draft message with AI (ctrl+g)",
             )
 
@@ -86,6 +87,12 @@ class CommitPanel(Vertical):
             self.query_one("#commit-generate", Button).display = self.app.ai_available
         except NoMatches:
             pass  # children not composed yet; on_mount applies the gate again
+        self.refresh_bindings()  # the ctrl+g footer key follows the same gate
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "generate" and not self.app.ai_available:
+            return None  # hide the footer key while AI is off
+        return True
 
     @property
     def message(self) -> str:
