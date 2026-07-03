@@ -5,7 +5,7 @@ branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
 ``rename_branch``, ``rebase_branch``, ``merge_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
-``delete_files``, ``rollback_files``), committing local changes
+``ignore_files``, ``delete_files``, ``rollback_files``), committing local changes
 (``commit_changes``), history editing on the current branch
 (``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
 ``amend_date``, ``squash_commits``), and remote sync of the current branch
@@ -370,6 +370,35 @@ class GitService:
                 "refusing to untrack paths that are not newly added: " + ", ".join(blocked),
             )
         await self._exec("restore", "--staged", "--", *paths)
+
+    async def ignore_files(self, paths: Sequence[str]) -> None:
+        """Add untracked files to the repo's root ``.gitignore`` — a sanctioned
+        mutation (see module docstring).
+
+        Restricted to paths that are currently untracked (status ``?``), so
+        tracked content is never affected. No git command runs at all: this is
+        a plain append to the ``.gitignore`` file, and that edit itself shows
+        up in Local Changes like any other change, where it can be reviewed
+        and rolled back — that visibility and reversibility is why no UI
+        confirmation is needed. Each entry is anchored to the repo root
+        (leading ``/``) with glob metacharacters escaped, so it matches
+        exactly the chosen file and never a same-named file elsewhere.
+        """
+        untracked = {c.path for c in await self.status() if c.status == "?"}
+        blocked = sorted(set(paths) - untracked)
+        if blocked:
+            raise GitError(
+                ("ignore",), 1, "refusing to ignore tracked paths: " + ", ".join(blocked)
+            )
+        gitignore = self.repo_path / ".gitignore"
+        existing = gitignore.read_text() if gitignore.exists() else ""
+        if existing and not existing.endswith("\n"):
+            existing += "\n"
+        entries = "".join(
+            "/" + "".join("\\" + ch if ch in "\\[]*?" else ch for ch in path) + "\n"
+            for path in paths
+        )
+        gitignore.write_text(existing + entries)
 
     async def delete_files(self, paths: Sequence[str]) -> None:
         """Delete untracked files from the working tree — a sanctioned mutation

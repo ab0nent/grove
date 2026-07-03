@@ -5,8 +5,9 @@ A JetBrains-style Git tool window for the terminal, built with [Textual](https:/
 **Grove is read-only, with sanctioned exceptions in six areas: branch management
 (checkout / create / delete / rename / rebase the current branch onto another /
 merge a branch into the current one), the
-stash, per-file housekeeping of local changes (add to VCS / untrack / delete
-untracked / rollback), committing local changes, history editing on the current
+stash, per-file housekeeping of local changes (add to VCS / untrack / add to
+.gitignore / delete untracked / rollback), committing local changes, history
+editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
 squash), and remote sync of the current branch with its upstream (pull / push /
 fetch–prune).**
@@ -16,7 +17,8 @@ with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `create_branch`,
 `delete_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
-`stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
+`stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `ignore_files`,
+`delete_files`,
 `rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
 `amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `fetch_prune`) that runs plain git
 with no force
@@ -146,6 +148,10 @@ any are marked, otherwise the file under the cursor — and each action only tou
 files with the status it applies to: `t` adds untracked files to version control
 (`git add`, JetBrains "Add to VCS"); `u` untracks newly-added files again
 (`git restore --staged` — the file stays on disk and goes back to untracked);
+`i` adds untracked files to the repo's root `.gitignore` (each entry is anchored
+to the repo root and glob-escaped, so it matches exactly that file; the
+`.gitignore` edit itself shows up as a normal local change you can review or
+roll back, so there is no confirmation prompt);
 `x` deletes untracked files from disk after a confirmation prompt; `z` rolls back
 uncommitted changes to tracked files (`git restore` to HEAD, JetBrains "Rollback")
 after a confirmation prompt — a rename is fully reverted (original restored, renamed

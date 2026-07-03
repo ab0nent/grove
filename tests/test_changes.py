@@ -191,6 +191,32 @@ async def test_track_untrack_delete_cycle(repo):
         assert not (repo / "brand-new.txt").exists()
 
 
+async def test_ignore_key_adds_to_gitignore(repo):
+    (repo / "brand-new.txt").write_text("hello\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        await pilot.pause(0.5)
+        panel = app.query_one(ChangesListPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 1:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("?", "brand-new.txt")]
+
+        await pilot.press("i")  # add to .gitignore — no confirmation needed
+        for _ in range(50):
+            if panel._changes and panel._changes[0].path == ".gitignore":
+                break
+            await pilot.pause(0.05)
+        # the ignored file is gone from the list; the .gitignore edit replaces it
+        assert [(c.status, c.path) for c in panel._changes] == [("?", ".gitignore")]
+        assert (repo / ".gitignore").read_text() == "/brand-new.txt\n"
+        assert (repo / "brand-new.txt").exists()  # still on disk, just ignored
+
+
 async def test_rollback_key_discards_changes(repo):
     (repo / "a.txt").write_text("edited\n")
     app = GroveApp(repo)

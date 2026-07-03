@@ -114,6 +114,32 @@ async def test_untrack_files_refuses_paths_not_newly_added(repo):
         await GitService(repo).untrack_files(["a.txt", "new.txt"])
 
 
+async def test_ignore_files_appends_to_gitignore(repo):
+    (repo / "junk.txt").write_text("x\n")
+    (repo / "star*.txt").write_text("x\n")
+    service = GitService(repo)
+    await service.ignore_files(["junk.txt", "star*.txt"])
+    assert (repo / ".gitignore").read_text() == "/junk.txt\n/star\\*.txt\n"
+    # the ignored files vanish from status; the .gitignore edit takes their place
+    changes = await service.status()
+    assert [(c.status, c.path) for c in changes] == [("?", ".gitignore")]
+
+
+async def test_ignore_files_appends_after_existing_content(repo):
+    (repo / ".gitignore").write_text("*.log")  # no trailing newline
+    (repo / "junk.txt").write_text("x\n")
+    await GitService(repo).ignore_files(["junk.txt"])
+    assert (repo / ".gitignore").read_text() == "*.log\n/junk.txt\n"
+
+
+async def test_ignore_files_refuses_tracked_paths(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "junk.txt").write_text("x\n")
+    with pytest.raises(GitError, match="refusing to ignore"):
+        await GitService(repo).ignore_files(["a.txt", "junk.txt"])
+    assert not (repo / ".gitignore").exists()  # nothing written, not even the untracked one
+
+
 async def test_delete_files_removes_untracked(repo):
     (repo / "junk.txt").write_text("x\n")
     service = GitService(repo)

@@ -67,6 +67,7 @@ class ChangesListPanel(Vertical):
         ("s", "stash", "Stash"),
         ("t", "track", "Add to VCS"),
         ("u", "untrack", "Untrack"),
+        ("i", "ignore", "Ignore"),
         ("x", "delete", "Delete"),
         ("z", "rollback", "Rollback"),
         ("h", "file_history", "History"),
@@ -228,6 +229,18 @@ class ChangesListPanel(Vertical):
             lambda: self.git.untrack_files(targets),
             f"Untracked {count} file{'s' if count != 1 else ''}",
             "git restore",
+        )
+
+    def action_ignore(self) -> None:
+        targets = self._targets({"?"})
+        if not targets:
+            self.notify("No untracked files to ignore", timeout=2)
+            return
+        count = len(targets)
+        self._mutate(
+            lambda: self.git.ignore_files(targets),
+            f"Added {count} file{'s' if count != 1 else ''} to .gitignore",
+            ".gitignore",
         )
 
     def action_delete(self) -> None:
