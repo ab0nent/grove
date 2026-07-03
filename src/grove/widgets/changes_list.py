@@ -39,9 +39,8 @@ def render_change(change: WorkingChange, selected: bool = False) -> Text:
 class ChangesListPanel(Vertical):
     BINDINGS = [
         ("space", "toggle_select", "Select"),
-        ("t", "stash", "Stash"),
+        ("s", "stash", "Stash"),
         ("h", "file_history", "History"),
-        ("y", "copy_path", "Copy path"),
     ]
 
     class FileSelected(Message):
@@ -116,12 +115,6 @@ class ChangesListPanel(Vertical):
         change = self._selected_change()
         if change is not None and change.status != "?":  # untracked files have no history
             self.app.push_screen(FileHistoryScreen(self.git, change.path))
-
-    def action_copy_path(self) -> None:
-        change = self._selected_change()
-        if change is not None:
-            self.app.copy_to_clipboard(change.path)
-            self.notify(f"Copied {change.path}", timeout=2)
 
     def action_toggle_select(self) -> None:
         change = self._selected_change()

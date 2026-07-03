@@ -26,9 +26,9 @@ uv run ruff check src tests             # lint (line-length 100)
 Two layers with a hard boundary:
 
 - `src/grove/git/` — pure git layer: **no Textual imports allowed**. Contains `GitService` (async subprocess wrapper around the git CLI — never libgit2/bindings), parsers (`log.py`, `refs.py`, `status.py`, `stash.py`, `blame.py`), dataclass models (`models.py`), and the lane-graph algorithm (`graph.py`).
-- `src/grove/widgets/` and `src/grove/views/` — the Textual UI. `views/` are the three tab panes (Local Changes / Log / Stash); `widgets/` are panels, modals, and the shared diff renderer (`diff_render.py`, used by both the diff panel and modal diff screens).
+- `src/grove/widgets/` and `src/grove/views/` — the Textual UI. `views/` are the three tab panes (Local Changes / Log / Stash); `widgets/` are panels, modals, the shared diff renderer (`diff_render.py`, used by both the diff panel and modal diff screens), and `GroveFooter` (`footer.py`) — the Footer subclass used by the app and every modal, which pushes the tab-switch keys (`1`/`2`/`3`) to the right edge of the footer, next to the command-palette key. There are no copy-to-clipboard actions anywhere; don't add `y`-style copy bindings back.
 
-`GroveApp` (`src/grove/app.py`) wires it together: tabs, global bindings, CSS, and auto-refresh — a 3-second poll calls `GitService.fingerprint()` (HEAD+refs vs status+stashes) and reloads only the panes whose fingerprint changed, preserving cursor/expansion state.
+`GroveApp` (`src/grove/app.py`) wires it together: tabs (Local Changes is the startup tab — `on_mount` calls `action_show_tab` so its file list gets focus, and `CommitGraphPanel` must not grab focus on load or the hidden Log pane would flip the active tab), global bindings, CSS, and auto-refresh — a 3-second poll calls `GitService.fingerprint()` (HEAD+refs vs status+stashes) and reloads only the panes whose fingerprint changed, preserving cursor/expansion state.
 
 The commit graph is chunk-loaded (300 commits per `git log` call, `--topo-order`); `GraphBuilder` keeps lane state across chunks so the graph stays continuous during infinite scroll.
 

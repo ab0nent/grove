@@ -24,9 +24,11 @@ A Local Changes tab shows uncommitted files with a unified diff viewer.
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
-Keys: `1`/`2`/`3` switch tabs (Local Changes / Log / Stash), arrows to navigate, `/` search,
-`h` file history, `y` copy (commit hash / branch name / file path, `Y` commit subject),
-`s` toggle unified/side-by-side diff, `a` toggle blame annotations (per-line date,
+The app opens on the Local Changes tab. Keys: `1`/`2`/`3` switch tabs (Local Changes /
+Log / Stash — shown on the right side of the footer, next to the command palette key),
+arrows to navigate, `/` search, `h` file history,
+`s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
+`a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; double-click (or `d`) on a file in any files pane
 (Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
@@ -46,7 +48,7 @@ clears it.
 Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
 if uncommitted changes conflict; remote branches and tags are not checkout-able).
 
-Stash: in Local Changes, `space` marks/unmarks files and `t` stashes the marked files
+Stash: in Local Changes, `space` marks/unmarks files and `s` stashes the marked files
 (or everything if none are marked) after prompting for an optional message —
 untracked files are included. In the Stash tab, `u` on the stash list applies the
 stash (keeping it), `p` pops it (apply + drop), and `x` deletes it after a
@@ -82,13 +84,13 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 - M3 (done): Local Changes tab — status list + unified diff viewer
 
 - Post-M3: per-file diff from Commit Details, auto-refresh, file history (`git log
-  --follow`), copy actions, syntax highlighting + intraline word-diff in diffs,
+  --follow`), syntax highlighting + intraline word-diff in diffs,
   unified/side-by-side toggle, blame annotations toggle, pickaxe search (`code:`),
   branch compare (`c`), read-only Stash tab, ahead/behind (`↑`/`↓`) badges on local
   branches vs their upstream, current-branch surfacing, re-truncation on resize,
   capped graph width for very wide histories
 
-- Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`t` to stash
+- Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`s` to stash
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
   delete a stash with confirmation)
 

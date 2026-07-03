@@ -6,7 +6,8 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Static
+from textual.widgets import Static
+from grove.widgets.footer import GroveFooter
 
 
 class ConfirmModal(ModalScreen[bool]):
@@ -40,7 +41,7 @@ class ConfirmModal(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-modal"):
             yield Static(self.summary)
-            yield Footer()
+            yield GroveFooter()
 
     def on_mount(self) -> None:
         self.query_one("#confirm-modal", Vertical).border_title = self.title_text

@@ -27,21 +27,7 @@ class StashView(Horizontal):
         ("x", "drop", "Delete"),
         ("space", "toggle_select", "Select"),
         ("d", "open_diff", "Diff"),
-        ("y", "copy_selection", "Copy path/hash"),
     ]
-
-    def action_copy_selection(self) -> None:
-        files = self.query_one("#stash-files", FilesTable)
-        if files.has_focus:
-            row = files.cursor_row
-            if 0 <= row < len(self._files):
-                path = self._files[row].path
-                self.app.copy_to_clipboard(path)
-                self.notify(f"Copied {path}", timeout=2)
-            return
-        if self._current is not None:
-            self.app.copy_to_clipboard(self._current.sha)
-            self.notify(f"Copied {self._current.sha[:8]}", timeout=2)
 
     def __init__(self, git: GitService) -> None:
         super().__init__()

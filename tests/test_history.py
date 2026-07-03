@@ -1,4 +1,4 @@
-"""File history modal and copy-to-clipboard actions."""
+"""File history modal."""
 
 from textual.widgets import DataTable, Tree
 
@@ -62,25 +62,3 @@ async def test_history_modal_from_details_and_drill_down(repo):
         await pilot.press("escape")
         await pilot.pause(0.1)
         assert not isinstance(app.screen, FileHistoryScreen)
-
-
-async def test_copy_actions(repo):
-    app = GroveApp(repo)
-    copied: list[str] = []
-    app.copy_to_clipboard = copied.append
-    async with app.run_test(size=(160, 48)) as pilot:
-        await load_log(app, pilot)
-
-        await pilot.press("y")  # log table focused: copy full sha of merge commit
-        merge_sha = (await GitService(repo).log(limit=1))[0].sha
-        assert copied == [merge_sha]
-
-        await pilot.press("Y")  # copy subject
-        assert copied[-1] == "merge feature/x"
-
-        # copy path from the Local Changes list
-        (repo / "a.txt").write_text("dirty\n")
-        await pilot.press("1")
-        await pilot.pause(0.5)
-        await pilot.press("y")
-        assert copied[-1] == "a.txt"

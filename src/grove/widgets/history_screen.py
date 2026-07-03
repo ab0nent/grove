@@ -7,17 +7,17 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import DataTable, Footer, Static
+from textual.widgets import DataTable, Static
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.diff_screen import CommitDiffScreen
 from grove.widgets.files_table import FilesTable
+from grove.widgets.footer import GroveFooter
 
 
 class FileHistoryScreen(ModalScreen[None]):
     BINDINGS = [
-        Binding("y", "copy_sha", "Copy hash"),
         Binding("escape", "dismiss", "Close"),
         Binding("q", "dismiss", "Close", show=False),
     ]
@@ -60,7 +60,7 @@ class FileHistoryScreen(ModalScreen[None]):
         with Vertical(id="history-modal"):
             yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
             yield FilesTable(cursor_type="row")
-            yield Footer()
+            yield GroveFooter()
 
     def on_mount(self) -> None:
         container = self.query_one("#history-modal", Vertical)
@@ -105,9 +105,3 @@ class FileHistoryScreen(ModalScreen[None]):
         if commit is not None:
             change = FileChange(status="M", path=self.path)
             self.app.push_screen(CommitDiffScreen(self.git, commit, change))
-
-    def action_copy_sha(self) -> None:
-        commit = self._selected_commit()
-        if commit is not None:
-            self.app.copy_to_clipboard(commit.sha)
-            self.notify(f"Copied {commit.short_sha}", timeout=2)

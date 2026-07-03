@@ -8,12 +8,13 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Footer, RichLog, Static
+from textual.widgets import RichLog, Static
 
 from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import BlameLine, Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.diff_render import DiffRenderer
+from grove.widgets.footer import GroveFooter
 
 
 class CommitDiffScreen(ModalScreen[None]):
@@ -67,7 +68,7 @@ class CommitDiffScreen(ModalScreen[None]):
         with Vertical(id="diff-modal"):
             yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
-            yield Footer()
+            yield GroveFooter()
 
     def on_mount(self) -> None:
         container = self.query_one("#diff-modal", Vertical)

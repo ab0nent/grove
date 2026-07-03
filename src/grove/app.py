@@ -8,12 +8,13 @@ from pathlib import Path
 
 from textual import work
 from textual.app import App, ComposeResult
-from textual.widgets import Footer, TabbedContent, TabPane
+from textual.widgets import TabbedContent, TabPane
 
 from grove.git.service import GitError, GitService
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 from grove.views.stash_view import StashView
+from grove.widgets.footer import GroveFooter
 
 
 class GroveApp(App):
@@ -118,6 +119,8 @@ class GroveApp(App):
 
     def on_mount(self) -> None:
         self.set_interval(self.POLL_INTERVAL, self._poll)
+        # land on Local Changes with its file list focused
+        self.action_show_tab("tab-local-changes")
 
     @work(exclusive=True, group="poll")
     async def _poll(self) -> None:
@@ -148,14 +151,14 @@ class GroveApp(App):
             self.query_one(StashView).refresh_stashes()
 
     def compose(self) -> ComposeResult:
-        with TabbedContent(initial="tab-log"):
+        with TabbedContent(initial="tab-local-changes"):
             with TabPane("Local Changes", id="tab-local-changes"):
                 yield ChangesView(self.git)
             with TabPane("Log", id="tab-log"):
                 yield LogView(self.git)
             with TabPane("Stash", id="tab-stash"):
                 yield StashView(self.git)
-        yield Footer()
+        yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         if event.pane.id == "tab-local-changes":

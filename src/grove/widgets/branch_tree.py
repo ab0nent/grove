@@ -32,7 +32,6 @@ class BranchTreePanel(Vertical):
     BINDINGS = [
         ("c", "compare", "Compare with HEAD"),
         ("o", "checkout", "Checkout"),
-        ("y", "copy_branch", "Copy name"),
     ]
 
     class BranchSelected(Message):
@@ -138,12 +137,6 @@ class BranchTreePanel(Vertical):
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
         if event.node.data:
             self.post_message(self.BranchSelected(event.node.data))
-
-    def action_copy_branch(self) -> None:
-        node = self.query_one(Tree).cursor_node
-        if node is not None and node.data:
-            self.app.copy_to_clipboard(node.data)
-            self.notify(f"Copied {node.data}", timeout=2)
 
     def action_checkout(self) -> None:
         node = self.query_one(Tree).cursor_node

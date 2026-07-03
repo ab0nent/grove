@@ -18,6 +18,9 @@ async def test_subjects_retruncate_on_resize(repo):
     )
     app = GroveApp(repo)
     async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("2")  # the app starts on Local Changes; show the Log tab
+        await pilot.pause(0.2)
         panel = app.query_one(CommitGraphPanel)
         table = panel.query_one(DataTable)
         for _ in range(60):

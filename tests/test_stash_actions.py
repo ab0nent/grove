@@ -217,7 +217,7 @@ async def test_stash_selected_then_unstash_end_to_end(repo):
 
         # select a.txt only, stash it through the modal (no message)
         await pilot.press("space")
-        await pilot.press("t")
+        await pilot.press("s")
         assert await _wait_for(pilot, lambda: isinstance(app.screen, StashModal))
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: table.row_count == 1)

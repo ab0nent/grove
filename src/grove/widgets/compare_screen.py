@@ -14,7 +14,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import DataTable, Footer, RichLog, Static
+from textual.widgets import DataTable, RichLog, Static
 
 from grove.git.diff import parse_diff
 from grove.git.models import Commit, FileChange
@@ -23,6 +23,7 @@ from grove.widgets.commit_details import STATUS_STYLES
 from grove.widgets.diff_render import DiffRenderer
 from grove.widgets.diff_screen import CommitDiffScreen
 from grove.widgets.files_table import FilesTable
+from grove.widgets.footer import GroveFooter
 
 MODAL_CLOSE = "[@click=screen.dismiss]✕ close[/]"
 
@@ -41,7 +42,6 @@ def render_file(change: FileChange) -> Text:
 class CompareScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("f", "toggle_files_scope", "Commit/all files"),
-        Binding("y", "copy_selection", "Copy hash/path"),
         Binding("escape", "dismiss", "Close"),
         Binding("q", "dismiss", "Close", show=False),
     ]
@@ -111,7 +111,7 @@ class CompareScreen(ModalScreen[None]):
                 with Vertical(id="files-side"):
                     yield Static(id="files-header")
                     yield FilesTable(cursor_type="row", show_header=False, id="compare-files")
-            yield Footer()
+            yield GroveFooter()
 
     def on_mount(self) -> None:
         container = self.query_one("#compare-modal", Vertical)
@@ -217,23 +217,6 @@ class CompareScreen(ModalScreen[None]):
         else:
             self.app.push_screen(RangeDiffScreen(self.git, self.base, self.target, change))
 
-    def action_copy_selection(self) -> None:
-        """Copy what the focused table has selected: file path or commit hash."""
-        files = self.query_one("#compare-files", FilesTable)
-        if files.has_focus:
-            row = files.cursor_row
-            if 0 <= row < len(self._shown_files):
-                path = self._shown_files[row].path
-                self.app.copy_to_clipboard(path)
-                self.notify(f"Copied {path}", timeout=2)
-            return
-        row = self.query_one("#compare-commits", DataTable).cursor_row
-        if 0 <= row < len(self._commits):
-            commit = self._commits[row]
-            self.app.copy_to_clipboard(commit.sha)
-            self.notify(f"Copied {commit.short_sha}", timeout=2)
-
-
 class RangeDiffScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("s", "toggle_layout", "Split/unified"),
@@ -283,7 +266,7 @@ class RangeDiffScreen(ModalScreen[None]):
         with Vertical(id="range-diff-modal"):
             yield Static(MODAL_CLOSE, classes="modal-close")
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
-            yield Footer()
+            yield GroveFooter()
 
     def on_mount(self) -> None:
         container = self.query_one("#range-diff-modal", Vertical)

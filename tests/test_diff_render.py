@@ -1,5 +1,7 @@
 """Diff rendering: segments, intraline spans, syntax highlighting, split layout, toggle."""
 
+from textual.widgets import RichLog
+
 from grove.app import GroveApp
 from grove.git.diff import Run, hunk_segments, intraline_spans, parse_diff
 from grove.widgets.diff_render import DiffRenderer
@@ -80,6 +82,9 @@ async def test_s_toggles_split_mode_in_changes_tab(repo):
         await pilot.press("1")
         await pilot.pause(0.6)
         panel = app.query_one(DiffPanel)
+        # with the file list focused `s` means Stash, so focus the diff first
+        panel.query_one(RichLog).focus()
+        await pilot.pause(0.1)
         assert panel.mode == "unified"
         await pilot.press("s")
         await pilot.pause(0.2)

@@ -104,8 +104,6 @@ def render_subject_cell(commit: Commit, max_width: int) -> Text:
 class CommitGraphPanel(Vertical):
     BINDINGS = [
         ("slash", "focus_search", "Search"),
-        ("y", "copy_sha", "Copy hash"),
-        ("Y", "copy_subject", "Copy subject"),
     ]
 
     class CommitSelected(Message):
@@ -142,11 +140,13 @@ class CommitGraphPanel(Vertical):
         table.add_column("Subject", key="subject")
         table.add_column("Author", key="author")
         table.add_column("Date", key="date")
-        self.set_ref("HEAD", focus=True)
+        # focus=False: the app starts on the Local Changes tab, and focusing a
+        # widget in the hidden Log pane would flip the active tab back to Log
+        self.set_ref("HEAD", focus=False)
 
     def set_ref(self, ref: str, *, focus: bool = False) -> None:
         # focus=False by default: selecting a branch in the tree must not steal
-        # focus, or the tree's own key bindings (compare, copy) stop working
+        # focus, or the tree's own key bindings (compare, checkout) stop working
         self._ref = ref
         self._focus_on_load = focus
         self._restore_sha = None
@@ -279,22 +279,6 @@ class CommitGraphPanel(Vertical):
 
     def action_focus_search(self) -> None:
         self.query_one("#log-search", Input).focus()
-
-    def _selected_commit(self) -> Commit | None:
-        row = self.query_one(DataTable).cursor_row
-        return self._rows[row].commit if 0 <= row < len(self._rows) else None
-
-    def action_copy_sha(self) -> None:
-        commit = self._selected_commit()
-        if commit is not None:
-            self.app.copy_to_clipboard(commit.sha)
-            self.notify(f"Copied {commit.short_sha}", timeout=2)
-
-    def action_copy_subject(self) -> None:
-        commit = self._selected_commit()
-        if commit is not None:
-            self.app.copy_to_clipboard(commit.subject)
-            self.notify("Copied subject", timeout=2)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
