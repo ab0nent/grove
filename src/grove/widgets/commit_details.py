@@ -77,15 +77,16 @@ class CommitDetailsPanel(Vertical):
     @work(exclusive=True)
     async def _load(self, commit: Commit) -> None:
         try:
-            message, files = await asyncio.gather(
+            message, files, branches = await asyncio.gather(
                 self.git.commit_message(commit.sha),
                 self.git.commit_files(commit),
+                self.git.branches_containing(commit.sha),
             )
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
             return
         self._render_files(files)
-        self._render_meta(commit, message, len(files))
+        self._render_meta(commit, message, len(files), branches)
 
     def _render_files(self, files: list[FileChange]) -> None:
         tree = self.query_one("#files-tree", Tree)
@@ -108,7 +109,9 @@ class CommitDetailsPanel(Vertical):
                 label.append(f"  ← {change.old_path}", style="dim")
             node.add_leaf(label, data=change)
 
-    def _render_meta(self, commit: Commit, message: str, file_count: int) -> None:
+    def _render_meta(
+        self, commit: Commit, message: str, file_count: int, branches: list[str]
+    ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
         meta.append(f"{commit.short_sha} ", style="#e5c07b")
@@ -118,6 +121,13 @@ class CommitDetailsPanel(Vertical):
         if commit.refs:
             meta.append("refs: ", style="dim")
             meta.append(", ".join(commit.refs), style="#56b6c2")
+            meta.append("\n")
+        if branches:
+            meta.append(f"In {len(branches)} branch{'es' if len(branches) != 1 else ''}: ", style="dim")
+            shown = ", ".join(branches[:5])
+            meta.append(shown, style="#56b6c2")
+            if len(branches) > 5:
+                meta.append(f" +{len(branches) - 5} more", style="dim")
             meta.append("\n")
         meta.append(f"{file_count} file{'s' if file_count != 1 else ''} changed", style="dim")
         self.query_one("#commit-meta", Static).update(meta)

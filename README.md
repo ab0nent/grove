@@ -12,8 +12,11 @@ infinite scroll, and a commit details pane with a JetBrains-style collapsed file
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
-Keys: arrows to navigate, `q` quit, `r` refresh. Selecting a branch filters the log;
-selecting a commit shows its changed files and metadata.
+Keys: arrows to navigate, `/` search, `q` quit, `r` refresh. Selecting a branch filters
+the log; selecting a commit shows its changed files and metadata.
+
+Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
+chars), or `author:name`. Enter applies the filter, Escape clears it.
 
 ## Development
 
@@ -29,6 +32,6 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 ## Roadmap
 
 - M1 (done): read-only Log view — branch tree, commit graph, commit details
-- M2: search/filter by text, hash, author; "in N branches"
+- M2 (done): search/filter by text, hash, author; "in N branches"
 - M3: Local Changes tab — status list + diff viewer
 - M4: actions — checkout, stage/unstage, stash, hunk rollback

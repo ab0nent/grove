@@ -36,18 +36,37 @@ class GitService:
             raise GitError(args, proc.returncode or -1, stderr.decode(errors="replace"))
         return stdout.decode(errors="replace")
 
-    async def log(self, ref: str = "HEAD", *, limit: int = 300, skip: int = 0) -> list[Commit]:
-        output = await self._run(
+    async def log(
+        self,
+        ref: str = "HEAD",
+        *,
+        limit: int = 300,
+        skip: int = 0,
+        grep: str | None = None,
+        author: str | None = None,
+    ) -> list[Commit]:
+        args = [
             "log",
             "--topo-order",
             "-z",
             f"--format={LOG_FORMAT}",
             f"--max-count={limit}",
             f"--skip={skip}",
-            ref,
-            "--",
-        )
+        ]
+        if grep:
+            args += [f"--grep={grep}", "--regexp-ignore-case", "--fixed-strings"]
+        if author:
+            args += [f"--author={author}", "--regexp-ignore-case"]
+        output = await self._run(*args, ref, "--")
         return parse_log(output)
+
+    async def branches_containing(self, sha: str) -> list[str]:
+        output = await self._run(
+            "branch", "-a", "--contains", sha, "--format=%(refname:short)"
+        )
+        return [
+            line for line in output.splitlines() if line.strip() and not line.endswith("/HEAD")
+        ]
 
     async def refs(self) -> list[Ref]:
         output = await self._run(

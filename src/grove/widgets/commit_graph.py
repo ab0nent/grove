@@ -1,13 +1,16 @@
-"""Center pane: the commit graph table (lanes, subject, author, date)."""
+"""Center pane: the commit graph table (lanes, subject, author, date) with search."""
 
 from __future__ import annotations
+
+import re
+from dataclasses import dataclass
 
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.message import Message
-from textual.widgets import DataTable
+from textual.widgets import DataTable, Input
 
 from grove.git.graph import GraphBuilder, GraphRow
 from grove.git.models import Commit
@@ -15,6 +18,30 @@ from grove.git.service import GitError, GitService
 
 CHUNK_SIZE = 300
 LOAD_MORE_THRESHOLD = 40
+
+
+@dataclass(frozen=True, slots=True)
+class LogFilter:
+    """Parsed search query: ``author:name``, a bare hash, or free text."""
+
+    grep: str | None = None
+    author: str | None = None
+    sha: str | None = None
+
+    @property
+    def active(self) -> bool:
+        return bool(self.grep or self.author or self.sha)
+
+    @classmethod
+    def parse(cls, query: str) -> LogFilter:
+        query = query.strip()
+        if not query:
+            return cls()
+        if query.lower().startswith("author:"):
+            return cls(author=query[len("author:"):].strip())
+        if re.fullmatch(r"[0-9a-fA-F]{6,40}", query):
+            return cls(sha=query)
+        return cls(grep=query)
 
 LANE_COLORS = ["#98c379", "#d19a66", "#61afef", "#c678dd", "#56b6c2", "#e06c75", "#e5c07b"]
 
@@ -61,6 +88,8 @@ def render_subject_cell(commit: Commit, max_width: int) -> Text:
 
 
 class CommitGraphPanel(Vertical):
+    BINDINGS = [("slash", "focus_search", "Search")]
+
     class CommitSelected(Message):
         def __init__(self, commit: Commit) -> None:
             self.commit = commit
@@ -72,10 +101,12 @@ class CommitGraphPanel(Vertical):
         self._builder = GraphBuilder()
         self._rows: list[GraphRow] = []
         self._ref = "HEAD"
+        self._filter = LogFilter()
         self._skip = 0
         self._exhausted = False
 
     def compose(self) -> ComposeResult:
+        yield Input(placeholder="Text, hash, or author:name — Enter to filter", id="log-search")
         yield DataTable(cursor_type="row", zebra_stripes=False)
 
     def on_mount(self) -> None:
@@ -89,11 +120,17 @@ class CommitGraphPanel(Vertical):
 
     def set_ref(self, ref: str) -> None:
         self._ref = ref
+        self._reload()
+
+    def _reload(self) -> None:
         self._builder = GraphBuilder()
         self._rows = []
         self._skip = 0
         self._exhausted = False
-        self.border_title = f"Log: {ref}"
+        title = f"Log: {self._ref}"
+        if self._filter.active:
+            title += " (filtered)"
+        self.border_title = title
         self.query_one(DataTable).clear()
         self.load_more()
 
@@ -102,7 +139,16 @@ class CommitGraphPanel(Vertical):
         if self._exhausted:
             return
         try:
-            commits = await self.git.log(self._ref, limit=CHUNK_SIZE, skip=self._skip)
+            if self._filter.sha:
+                commits = await self.git.log(self._filter.sha, limit=1) if self._skip == 0 else []
+            else:
+                commits = await self.git.log(
+                    self._ref,
+                    limit=CHUNK_SIZE,
+                    skip=self._skip,
+                    grep=self._filter.grep,
+                    author=self._filter.author,
+                )
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git log")
             self._exhausted = True
@@ -110,7 +156,14 @@ class CommitGraphPanel(Vertical):
         self._skip += len(commits)
         if len(commits) < CHUNK_SIZE:
             self._exhausted = True
-        rows = self._builder.add(commits)
+        if self._filter.active:
+            # Filtered results are disjoint commits; lanes would be meaningless.
+            rows = [
+                GraphRow(commit=c, lane=0, above=(False,), below=(False,), closed=(), opened=())
+                for c in commits
+            ]
+        else:
+            rows = self._builder.add(commits)
         first_batch = not self._rows
         self._rows.extend(rows)
         table = self.query_one(DataTable)
@@ -144,3 +197,22 @@ class CommitGraphPanel(Vertical):
         if not self._exhausted and index >= len(self._rows) - LOAD_MORE_THRESHOLD:
             self.load_more()
         self.post_message(self.CommitSelected(self._rows[index].commit))
+
+    def action_focus_search(self) -> None:
+        self.query_one("#log-search", Input).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._filter = LogFilter.parse(event.value)
+        self._reload()
+        self.query_one(DataTable).focus()
+
+    def on_key(self, event) -> None:
+        search = self.query_one("#log-search", Input)
+        if event.key == "escape" and search.has_focus:
+            event.stop()
+            if self._filter.active or search.value:
+                search.value = ""
+                self._filter = LogFilter()
+                self._reload()
+            self.query_one(DataTable).focus()

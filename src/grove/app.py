@@ -23,7 +23,7 @@ class GroveApp(App):
         border: round $primary 60%;
         border-title-color: $text;
     }
-    #branch-filter {
+    #branch-filter, #log-search {
         border: none;
         height: 1;
         margin: 0 1;
