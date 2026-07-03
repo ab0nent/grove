@@ -38,6 +38,7 @@ class BranchTreePanel(Vertical):
         ("m", "rename_branch", "Rename"),
         ("d", "delete_branch", "Delete"),
         ("r", "rebase", "Rebase onto"),
+        ("g", "merge", "Merge"),
     ]
 
     class BranchSelected(Message):
@@ -312,6 +313,38 @@ class BranchTreePanel(Vertical):
                 f"Rewrites the unpushed commits of {current}; "
                 "a conflicting rebase is aborted.",
                 title="Rebase",
+            ),
+            on_confirm,
+        )
+
+    def action_merge(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        ref = self._selected_ref()
+        if ref is None or ref.kind == "tag":
+            self.notify("Select a branch to merge into the current branch", timeout=3)
+            return
+        if ref.kind == "local" and ref.is_head:
+            self.notify(f"Already on {ref.name}", timeout=3)
+            return
+        current = self._current_branch()
+        if current is None:
+            self.notify("Cannot merge onto a detached HEAD", timeout=3)
+            return
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.merge_branch(ref.name),
+                    f"Merged {ref.name} into {current}",
+                    "merge",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Merge {ref.name} into {current}?\n\n"
+                "A conflicting merge is aborted.",
+                title="Merge",
             ),
             on_confirm,
         )

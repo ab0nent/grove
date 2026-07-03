@@ -147,8 +147,9 @@ class CommitGraphPanel(Vertical):
         table.add_column("Subject", key="subject")
         table.add_column("Author", key="author")
         table.add_column("Date", key="date")
-        # focus=False: the app starts on the Local Changes tab, and focusing a
-        # widget in the hidden Log pane would flip the active tab back to Log
+        # focus=False: GroveApp.action_show_tab already focuses the table on
+        # startup — grabbing focus when the first chunk lands would flip the
+        # active tab back to Log if the user has already switched away
         self.set_ref("HEAD", focus=False)
 
     def set_ref(self, ref: str, *, focus: bool = False) -> None:
@@ -344,29 +345,58 @@ class CommitGraphPanel(Vertical):
         return None
 
     def action_cherry_pick(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
         commit = self._selected_commit()
         if commit is None:
             return
         if commit.is_merge:
             self.notify("Cannot cherry-pick a merge commit", timeout=3)
             return
-        self._mutate(
-            lambda: self.git.cherry_pick(commit.sha),
-            f"Cherry-picked {commit.short_sha} onto the current branch",
-            "cherry-pick",
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.cherry_pick(commit.sha),
+                    f"Cherry-picked {commit.short_sha} onto the current branch",
+                    "cherry-pick",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Cherry-pick commit {commit.short_sha} “{commit.subject}” onto the "
+                "current branch?\n\nA conflicting cherry-pick is aborted.",
+                title="Cherry-pick",
+            ),
+            on_result,
         )
 
     def action_revert_commit(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
         commit = self._selected_commit()
         if commit is None:
             return
         if commit.is_merge:
             self.notify("Cannot revert a merge commit", timeout=3)
             return
-        self._mutate(
-            lambda: self.git.revert_commit(commit.sha),
-            f"Reverted {commit.short_sha} with a new commit",
-            "revert",
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.revert_commit(commit.sha),
+                    f"Reverted {commit.short_sha} with a new commit",
+                    "revert",
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Revert commit {commit.short_sha} “{commit.subject}”?\n\n"
+                "A new commit undoing its changes is created; "
+                "a conflicting revert is aborted.",
+                title="Revert",
+            ),
+            on_result,
         )
 
     def action_undo_commit(self) -> None:

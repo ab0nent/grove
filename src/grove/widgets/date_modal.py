@@ -37,7 +37,9 @@ class DateModal(ModalScreen[datetime | None]):
     keeps the modal open with a warning instead of dismissing."""
 
     BINDINGS = [
-        Binding("enter", "confirm", "Apply"),
+        # priority: the focused Input has its own hidden enter binding, which
+        # would otherwise win the key and keep "enter" out of the footer
+        Binding("enter", "confirm", "Apply", priority=True),
         Binding("escape", "cancel", "Cancel"),
     ]
 

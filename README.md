@@ -3,7 +3,8 @@
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
 **Grove is read-only, with sanctioned exceptions in six areas: branch management
-(checkout / create / delete / rename / rebase the current branch onto another), the
+(checkout / create / delete / rename / rebase the current branch onto another /
+merge a branch into the current one), the
 stash, per-file housekeeping of local changes (add to VCS / untrack / delete
 untracked / rollback), committing local changes, and history editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
@@ -12,7 +13,7 @@ otherwise touches your repository, index, or working tree. The git layer enforce
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `create_branch`,
-`delete_branch`, `rename_branch`, `rebase_branch`, `stash_push`, `stash_apply`,
+`delete_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
 `rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
 `amend_message`, `amend_date`, `squash_commits`) that runs plain git with no force
@@ -28,11 +29,12 @@ ending at HEAD, rebase replays the current branch's unpushed run onto the chosen
 branch, and all of them refuse commits that are already on a remote branch
 (there is no push to reconcile the divergence); undo and squash refuse merge commits
 too. A conflicting
-cherry-pick, revert, or rebase is aborted outright, so the repo is never left
+cherry-pick, revert, rebase, or merge is aborted outright, so the repo is never left
 mid-sequence.
-The destructive operations git has nothing to refuse for — stash
+The operations git has nothing (or nothing complete) to refuse for — stash
 deletion, deleting untracked files, rolling back changes, undoing a commit,
-force-deleting an unmerged branch, and rebasing —
+force-deleting an unmerged branch, rebasing, merging, cherry-picking, and
+reverting —
 require confirmation
 in the UI (selective unstash adds its
 own guard, since `git restore` would overwrite silently); edit message, change date,
@@ -52,7 +54,7 @@ tracking checkouts made outside Grove too.
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
-The app opens on the Local Changes tab. Keys: `1`/`2`/`3` switch tabs (Local Changes /
+The app opens on the Log tab. Keys: `1`/`2`/`3` switch tabs (Local Changes /
 Log / Stash — shown on the right side of the footer, next to the command palette key),
 arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
@@ -85,7 +87,10 @@ second confirmation offers force-delete; the checked-out branch is refused); `r`
 rebases the current branch onto the selected local or remote branch after a
 confirmation prompt (refused if any commit that would be rewritten is already on a
 remote; a conflicting rebase is aborted outright rather than leaving the repo
-mid-rebase). The log follows a rename when it was filtered on the old name; if the
+mid-rebase); `g` merges the selected local or remote branch into the current branch
+after a confirmation prompt (`git merge --no-edit` — fast-forwards when possible; a
+conflicting merge is aborted outright rather than leaving the repo mid-merge).
+The log follows a rename when it was filtered on the old name; if the
 branch the log is filtered on disappears (renamed or deleted, in Grove or outside),
 the log falls back to HEAD instead of erroring.
 
@@ -120,9 +125,9 @@ Files that were untracked when the stash was made are listed too, marked `?`
 as added.
 
 History editing: in the Log tab's commit graph, `p` cherry-picks the selected commit
-onto the current branch and `r` reverts it with a new inverse commit (both refuse
-merge commits; a conflicting pick/revert is aborted rather than leaving the repo
-mid-sequence). The remaining keys rewrite history and therefore only work on unpushed
+onto the current branch and `r` reverts it with a new inverse commit (both ask for
+confirmation first and refuse merge commits; a conflicting pick/revert is aborted
+rather than leaving the repo mid-sequence). The remaining keys rewrite history and therefore only work on unpushed
 commits of the current branch: `z` undoes the HEAD commit after a confirmation prompt
 (its changes return to Local Changes as uncommitted edits — nothing is lost), `e`
 edits the HEAD commit's message in a multi-line editor (`ctrl+s` saves), `t` changes
@@ -171,10 +176,11 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
   commits at the tip of the current branch), branch management in the tree (`n` new
   branch from the selected ref, `m` rename, `d` delete with confirmation, `r` rebase
-  the current branch onto the selected one)
+  the current branch onto the selected one, `g` merge the selected branch into the
+  current one)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
-current branch onto another), the stash lifecycle, per-file local-changes
+current branch onto another / merge into it), the stash lifecycle, per-file local-changes
 housekeeping, committing, and history editing on the current branch, Grove stays a
 read-only viewer
 by design — no general staging (index manipulation), pushing, or other

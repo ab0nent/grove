@@ -119,6 +119,8 @@ class CommitDetailsPanel(Vertical):
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
             return
+        if not self.query("#files-tree"):
+            return  # children not mounted yet, or already unmounted at shutdown
         self._render_files(files)
         self._render_meta(commit, message, len(files), branches)
 

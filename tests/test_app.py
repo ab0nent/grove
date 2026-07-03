@@ -2,7 +2,7 @@
 
 import subprocess
 
-from textual.widgets import DataTable, Static, Tree
+from textual.widgets import DataTable, Static, TabbedContent, Tree
 
 from grove.app import GroveApp
 from grove.widgets.branch_tree import BranchTreePanel
@@ -21,6 +21,7 @@ async def wait_for_rows(pilot, table):
 async def test_log_view_populates(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
+        assert app.query_one(TabbedContent).active == "tab-log"  # the startup tab
         table = app.query_one(CommitGraphPanel).query_one(DataTable)
         await wait_for_rows(pilot, table)
         assert table.row_count == 4

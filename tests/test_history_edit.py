@@ -241,6 +241,54 @@ async def test_edit_message_modal_flow(repo):
         assert subject == "merge feature/x (reworded)"
 
 
+async def test_revert_confirm_flow(repo):
+    commit_file(repo, "a.txt", "bad\n", "bad change")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("2")
+        graph = app.query_one(CommitGraphPanel)
+        assert await _wait_for(pilot, lambda: len(graph._rows) == 5)
+        await pilot.press("r")  # cursor starts on row 0 = HEAD "bad change"
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("enter")
+        service = GitService(repo)
+        subject = None
+        for _ in range(50):
+            subject = (await service.log(limit=1))[0].subject
+            if subject == 'Revert "bad change"':
+                break
+            await pilot.pause(0.1)
+        assert subject == 'Revert "bad change"'
+        assert (repo / "a.txt").read_text() == "one\nmore\n"
+
+
+async def test_cherry_pick_confirm_flow(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "checkout", "main")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("2")
+        graph = app.query_one(CommitGraphPanel)
+        assert await _wait_for(pilot, lambda: len(graph._rows) == 4)
+        graph.set_ref("topic")  # show the topic commit while main stays checked out
+        assert await _wait_for(pilot, lambda: len(graph._rows) == 5)
+        await pilot.press("p")  # cursor starts on row 0 = "topic work"
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("enter")
+        service = GitService(repo)
+        subject = None
+        for _ in range(50):
+            subject = (await service.log(limit=1))[0].subject
+            if subject == "topic work":
+                break
+            await pilot.pause(0.1)
+        assert subject == "topic work"
+        assert (repo / "t.txt").read_text() == "topic\n"
+
+
 async def test_undo_commit_modal_flow(repo):
     commit_file(repo, "new.txt", "fresh\n", "add new")
     app = GroveApp(repo)

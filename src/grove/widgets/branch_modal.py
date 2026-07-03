@@ -18,7 +18,9 @@ class BranchNameModal(ModalScreen[str | None]):
     """
 
     BINDINGS = [
-        Binding("enter", "confirm", "OK"),
+        # priority: the focused Input has its own hidden enter binding, which
+        # would otherwise win the key and keep "enter" out of the footer
+        Binding("enter", "confirm", "OK", priority=True),
         Binding("escape", "cancel", "Cancel"),
     ]
 

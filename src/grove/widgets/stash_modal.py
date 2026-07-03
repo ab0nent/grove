@@ -14,7 +14,9 @@ class StashModal(ModalScreen[str | None]):
     """Dismisses with the entered message ("" for none) or None on cancel."""
 
     BINDINGS = [
-        Binding("enter", "confirm", "Stash"),
+        # priority: the focused Input has its own hidden enter binding, which
+        # would otherwise win the key and keep "enter" out of the footer
+        Binding("enter", "confirm", "Stash", priority=True),
         Binding("escape", "cancel", "Cancel"),
     ]
 

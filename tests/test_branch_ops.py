@@ -1,4 +1,4 @@
-"""Branch management: create, delete, rename, and rebase-onto."""
+"""Branch management: create, delete, rename, rebase-onto, and merge."""
 
 import pytest
 from textual.widgets import Input, Tree
@@ -173,6 +173,66 @@ async def test_rebase_refuses_dirty_worktree(repo):
     assert (repo / "t.txt").read_text() == "uncommitted\n"
 
 
+# --- merge ---
+
+
+async def test_merge_creates_merge_commit(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "checkout", "main")
+    commit_file(repo, "m.txt", "main\n", "main work")
+    service = GitService(repo)
+    await service.merge_branch("topic")
+    head = (await service.log(limit=1))[0]
+    assert head.is_merge
+    assert (repo / "t.txt").read_text() == "topic\n"
+    assert await service.current_branch() == "main"
+    assert await service.status() == []
+
+
+async def test_merge_fast_forwards_when_possible(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "checkout", "main")
+    service = GitService(repo)
+    topic_head = (await service.log("topic", limit=1))[0].sha
+    await service.merge_branch("topic")
+    assert (await service.log(limit=1))[0].sha == topic_head
+    assert await service.current_branch() == "main"
+
+
+async def test_merge_conflict_is_aborted(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "a.txt", "topic version\n", "topic edit")
+    git(repo, "checkout", "main")
+    commit_file(repo, "a.txt", "main version\n", "main edit")
+    service = GitService(repo)
+    before = (await service.log(limit=1))[0].sha
+    with pytest.raises(GitError):
+        await service.merge_branch("topic")
+    # aborted outright: no conflict markers, no MERGE_HEAD left behind
+    assert (await service.log(limit=1))[0].sha == before
+    assert await service.status() == []
+    assert (repo / "a.txt").read_text() == "main version\n"
+
+
+async def test_merge_refuses_to_clobber_local_changes(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "checkout", "main")
+    (repo / "t.txt").write_text("local\n")  # untracked file the merge would overwrite
+    service = GitService(repo)
+    with pytest.raises(GitError):
+        await service.merge_branch("topic")
+    assert (repo / "t.txt").read_text() == "local\n"
+
+
+async def test_merge_refuses_detached_head(repo):
+    git(repo, "checkout", "--detach")
+    with pytest.raises(GitError, match="detached"):
+        await GitService(repo).merge_branch("feature/x")
+
+
 async def test_ref_exists(repo):
     service = GitService(repo)
     assert await service.ref_exists("feature/x")
@@ -184,6 +244,7 @@ async def test_readonly_guard_blocks_branch_mutations(repo):
     service = GitService(repo)
     for args in (
         ("rebase", "main"),
+        ("merge", "feature/x"),
         ("switch", "--create", "x"),
         ("branch", "--move", "feature/x", "y"),
         ("branch", "--delete", "feature/x"),
@@ -223,6 +284,10 @@ async def test_new_branch_modal_flow(repo):
         tree.focus()
         await pilot.press("n")
         assert await _wait_for(pilot, lambda: _modal_input(app, BranchNameModal) is not None)
+        # the modal's enter binding must win over the Input's hidden one, so
+        # the footer advertises it
+        enter = app.screen.active_bindings["enter"].binding
+        assert enter.show and enter.description == "OK"
         _modal_input(app, BranchNameModal).value = "fresh-branch"
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: current_branch(repo) == "fresh-branch")
@@ -303,6 +368,40 @@ async def test_rebase_confirm_flow(repo):
                 break
             await pilot.pause(0.1)
         assert done
+
+
+async def test_merge_confirm_flow(repo):
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "checkout", "main")
+    commit_file(repo, "m.txt", "main\n", "main work")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("2")
+        panel = app.query_one(BranchTreePanel)
+        tree = panel.query_one(Tree)
+        assert await _wait_for(pilot, lambda: find_node(tree.root, "topic") is not None)
+        await reveal(pilot, tree, find_node(tree.root, "topic"))
+        tree.focus()
+        await pilot.press("g")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("enter")
+
+        service = GitService(repo)
+
+        async def merged():
+            head = (await service.log(limit=1))[0]
+            return head.is_merge and (repo / "t.txt").exists()
+
+        done = False
+        for _ in range(50):
+            if await merged():
+                done = True
+                break
+            await pilot.pause(0.1)
+        assert done
+        assert await service.current_branch() == "main"
 
 
 async def test_rename_retargets_log_filtered_on_old_name(repo):

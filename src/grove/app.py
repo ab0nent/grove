@@ -118,8 +118,8 @@ class GroveApp(App):
 
     def on_mount(self) -> None:
         self.set_interval(self.POLL_INTERVAL, self._poll)
-        # land on Local Changes with its file list focused
-        self.action_show_tab("tab-local-changes")
+        # land on the Log tab with the commit graph focused
+        self.action_show_tab("tab-log")
 
     @work(exclusive=True, group="poll")
     async def _poll(self) -> None:
@@ -153,7 +153,7 @@ class GroveApp(App):
             self.query_one(StashView).refresh_stashes()
 
     def compose(self) -> ComposeResult:
-        with TabbedContent(initial="tab-local-changes"):
+        with TabbedContent(initial="tab-log"):
             with TabPane("Local Changes", id="tab-local-changes"):
                 yield ChangesView(self.git)
             with TabPane("Log", id="tab-log"):

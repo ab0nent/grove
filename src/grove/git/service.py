@@ -2,7 +2,7 @@
 
 Grove is a read-only git viewer with a small set of sanctioned mutations:
 branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
-``rename_branch``, ``rebase_branch``), the stash lifecycle
+``rename_branch``, ``rebase_branch``, ``merge_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 ``delete_files``, ``rollback_files``), committing local changes
@@ -191,6 +191,28 @@ class GitService:
         except GitError:
             with contextlib.suppress(GitError):
                 await self._exec("rebase", "--abort")
+            raise
+
+    async def merge_branch(self, branch: str) -> None:
+        """Merge *branch* into the current branch (plain ``git merge
+        --no-edit``) — a sanctioned mutation (see module docstring). A merge
+        creates history without rewriting any, but git has nothing to refuse
+        for a clean merge or fast-forward, so the UI must confirm before
+        calling it.
+
+        A detached HEAD is refused (there is no branch to record the merge
+        on). No force flags beyond that: git itself refuses when local
+        changes would be clobbered. A conflicting merge is aborted outright —
+        Grove has no conflict-resolution UI, so the repo is never left
+        mid-merge.
+        """
+        if (await self.current_branch()).endswith("(detached)"):
+            raise GitError(("merge",), 1, "refusing to merge onto a detached HEAD")
+        try:
+            await self._exec("merge", "--no-edit", branch)
+        except GitError:
+            with contextlib.suppress(GitError):
+                await self._exec("merge", "--abort")
             raise
 
     async def stash_push(
