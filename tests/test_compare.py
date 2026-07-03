@@ -116,9 +116,9 @@ async def test_compare_files_follow_selected_commit(repo):
         await pilot.press("y")
         assert len(copied[-1]) == 40  # full commit sha
 
-        # Enter on a file opens the commit-scoped diff
+        # 'd' on a file opens the commit-scoped diff (Enter also works)
         files.focus()
-        await pilot.press("enter")
+        await pilot.press("d")
         await pilot.pause(0.5)
         assert isinstance(app.screen, CommitDiffScreen)
         assert "c.txt" in str(app.screen.query_one("#diff-modal").border_title)
