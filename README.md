@@ -37,9 +37,10 @@ commits that introduced or removed a string. Enter applies the filter, Escape
 clears it.
 
 Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
-commits that exist only on that ref, the only-in-HEAD count, and the files that
-differ (merge-base `A...B` semantics, like a PR view) — Enter on a file opens its
-range diff.
+commits that exist only on that ref and the only-in-HEAD count. The files pane
+follows the highlighted commit; press `f` to switch it to all files that differ
+across the whole range (merge-base `A...B` semantics, like a PR view). Enter on a
+file opens the matching diff — the commit's diff or the range diff.
 
 ## Development
 

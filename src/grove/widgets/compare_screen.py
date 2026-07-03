@@ -1,4 +1,8 @@
-"""Compare two refs: commits only in the target, files that differ, per-file range diff."""
+"""Compare two refs: commits only in the target, files that differ, per-file diffs.
+
+The files pane follows the highlighted commit; 'f' toggles it to the full
+merge-base range (A...B) view instead.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
 from grove.widgets.commit_details import STATUS_STYLES
 from grove.widgets.diff_render import DiffRenderer
+from grove.widgets.diff_screen import CommitDiffScreen
 
 MODAL_CLOSE = "[@click=screen.dismiss]✕ close[/]"
 
@@ -35,6 +40,7 @@ class CompareScreen(ModalScreen[None]):
     BINDINGS = [
         ("escape", "dismiss", "Close"),
         ("q", "dismiss", "Close"),
+        ("f", "toggle_files_scope", "Commit/all files"),
         ("y", "copy_sha", "Copy hash"),
     ]
 
@@ -65,11 +71,20 @@ class CompareScreen(ModalScreen[None]):
         background: $surface;
         scrollbar-size-vertical: 1;
     }
-    #compare-files {
+    #files-side {
         width: 45%;
         height: 1fr;
-        background: $surface;
         border-left: solid $primary 30%;
+    }
+    #files-header {
+        height: 1;
+        padding: 0 1;
+        color: $text-muted;
+        background: $boost;
+    }
+    #compare-files {
+        height: 1fr;
+        background: $surface;
         scrollbar-size-vertical: 1;
     }
     """
@@ -79,20 +94,26 @@ class CompareScreen(ModalScreen[None]):
         self.git = git
         self.base = base
         self.target = target
+        self.files_scope = "commit"
+        """``commit`` = files of the highlighted commit; ``range`` = all of A...B."""
         self._commits: list[Commit] = []
-        self._files: list[FileChange] = []
+        self._range_files: list[FileChange] = []
+        self._shown_files: list[FileChange] = []
+        self._current_commit: Commit | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="compare-modal"):
             yield Static(MODAL_CLOSE, classes="modal-close")
             with Horizontal():
                 yield DataTable(cursor_type="row", id="compare-commits")
-                yield DataTable(cursor_type="row", show_header=False, id="compare-files")
+                with Vertical(id="files-side"):
+                    yield Static(id="files-header")
+                    yield DataTable(cursor_type="row", show_header=False, id="compare-files")
 
     def on_mount(self) -> None:
         container = self.query_one("#compare-modal", Vertical)
         container.border_title = f"Compare: {self.base} ↔ {self.target}"
-        container.border_subtitle = "Enter on a file to open its diff · Esc to close"
+        container.border_subtitle = "Enter on a file opens its diff · Esc to close"
         commits = self.query_one("#compare-commits", DataTable)
         commits.add_column("Subject", key="subject")
         commits.add_column("Author", key="author")
@@ -106,7 +127,7 @@ class CompareScreen(ModalScreen[None]):
         try:
             self._commits = await self.git.log(f"{self.base}..{self.target}", limit=500)
             behind = await self.git.log(f"{self.target}..{self.base}", limit=500)
-            self._files = await self.git.diff_range_files(self.base, self.target)
+            self._range_files = await self.git.diff_range_files(self.base, self.target)
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git compare")
             return
@@ -118,24 +139,80 @@ class CompareScreen(ModalScreen[None]):
                 commit.authored_at.strftime("%d.%m.%Y, %H:%M"),
                 key=commit.sha,
             )
-        files = self.query_one("#compare-files", DataTable)
-        for change in self._files:
-            files.add_row(render_file(change), key=change.path)
         self.query_one("#compare-modal", Vertical).border_subtitle = (
             f"{len(self._commits)} only in {self.target} · "
             f"{len(behind)} only in {self.base} · "
-            f"{len(self._files)} files differ · Esc to close"
+            f"{len(self._range_files)} files differ · Esc to close"
         )
+        if self._commits:
+            self._current_commit = self._commits[0]
+            self._show_commit_files(self._commits[0])
+        else:
+            self.files_scope = "range"
+            self._show_range_files()
+
+    # ----- files pane ------------------------------------------------------
+
+    def _populate_files(self, files: list[FileChange], header: str) -> None:
+        self._shown_files = files
+        self.query_one("#files-header", Static).update(header)
+        table = self.query_one("#compare-files", DataTable)
+        table.clear()
+        for change in files:
+            table.add_row(render_file(change), key=f"{id(change)}")
+
+    def _show_range_files(self) -> None:
+        self._populate_files(
+            self._range_files,
+            f"All files in {self.base}...{self.target} — {len(self._range_files)} (f: per commit)",
+        )
+
+    @work(exclusive=True, group="commit-files")
+    async def _show_commit_files(self, commit: Commit) -> None:
+        try:
+            files = await self.git.commit_files(commit)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
+            return
+        if self._current_commit is not commit or self.files_scope != "commit":
+            return  # cursor moved on while we were loading
+        self._populate_files(
+            files,
+            f"Files in {commit.short_sha} — {len(files)} (f: whole range)",
+        )
+
+    def action_toggle_files_scope(self) -> None:
+        if self.files_scope == "commit":
+            self.files_scope = "range"
+            self._show_range_files()
+        else:
+            self.files_scope = "commit"
+            if self._current_commit is not None:
+                self._show_commit_files(self._current_commit)
+
+    # ----- events ----------------------------------------------------------
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if event.data_table.id != "compare-commits":
+            return
+        index = event.cursor_row
+        if 0 <= index < len(self._commits):
+            self._current_commit = self._commits[index]
+            if self.files_scope == "commit":
+                self._show_commit_files(self._current_commit)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         if event.data_table.id != "compare-files":
             return
         event.stop()
         index = event.cursor_row
-        if 0 <= index < len(self._files):
-            self.app.push_screen(
-                RangeDiffScreen(self.git, self.base, self.target, self._files[index])
-            )
+        if not (0 <= index < len(self._shown_files)):
+            return
+        change = self._shown_files[index]
+        if self.files_scope == "commit" and self._current_commit is not None:
+            self.app.push_screen(CommitDiffScreen(self.git, self._current_commit, change))
+        else:
+            self.app.push_screen(RangeDiffScreen(self.git, self.base, self.target, change))
 
     def action_copy_sha(self) -> None:
         row = self.query_one("#compare-commits", DataTable).cursor_row
