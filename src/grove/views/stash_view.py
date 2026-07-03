@@ -1,4 +1,8 @@
-"""Stash tab: read-only list of stashes | files of the selected stash."""
+"""Stash tab: list of stashes | files of the selected stash.
+
+Unstash lives here: `u` applies the whole stash (or, with the files table
+focused, restores just the selected files into the working tree), `p` pops.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +19,13 @@ from grove.widgets.files_table import FilesTable
 
 
 class StashView(Horizontal):
-    BINDINGS = [("y", "copy_selection", "Copy path/hash")]
+    BINDINGS = [
+        ("u", "unstash", "Unstash"),
+        ("p", "pop", "Pop"),
+        ("space", "toggle_select", "Select"),
+        ("d", "open_diff", "Diff"),
+        ("y", "copy_selection", "Copy path/hash"),
+    ]
 
     def action_copy_selection(self) -> None:
         files = self.query_one("#stash-files", FilesTable)
@@ -36,6 +46,7 @@ class StashView(Horizontal):
         self._stashes: list[StashEntry] = []
         self._files: list[FileChange] = []
         self._current: StashEntry | None = None
+        self._selected_files: set[str] = set()
 
     def compose(self) -> ComposeResult:
         stashes: DataTable = DataTable(cursor_type="row", id="stash-list")
@@ -92,19 +103,34 @@ class StashView(Horizontal):
         if self._current is not entry:
             return  # cursor moved on while loading
         self._files = files
-        self.query_one("#stash-files-header", Static).update(
-            f"Files in {entry.ref} — {len(files)} (Enter: diff)"
-        )
+        self._selected_files &= {change.path for change in files}
+        self._update_files_header()
         table = self.query_one("#stash-files", DataTable)
         table.clear()
         for change in files:
-            table.add_row(render_file(change), key=change.path)
+            table.add_row(self._render_row(change), key=change.path)
+
+    def _update_files_header(self) -> None:
+        if self._current is None:
+            return
+        selected = f", {len(self._selected_files)} selected" if self._selected_files else ""
+        self.query_one("#stash-files-header", Static).update(
+            f"Files in {self._current.ref} — {len(self._files)}{selected}"
+            " (space: select · u: unstash · d: diff)"
+        )
+
+    def _render_row(self, change: FileChange) -> Text:
+        text = Text("● " if change.path in self._selected_files else "  ", style="#98c379")
+        text.append_text(render_file(change))
+        return text
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         if event.data_table.id != "stash-list":
             return
         index = event.cursor_row
         if 0 <= index < len(self._stashes):
+            if self._current is not self._stashes[index]:
+                self._selected_files.clear()
             self._current = self._stashes[index]
             self._show_files(self._current)
 
@@ -112,10 +138,73 @@ class StashView(Horizontal):
         if event.data_table.id != "stash-files":
             return
         event.stop()
-        index = event.cursor_row
+        self.action_open_diff()
+
+    def action_open_diff(self) -> None:
+        index = self.query_one("#stash-files", FilesTable).cursor_row
         if self._current is not None and 0 <= index < len(self._files):
             self.app.push_screen(
                 RangeDiffScreen(
                     self.git, f"{self._current.ref}^", self._current.ref, self._files[index]
                 )
             )
+
+    def action_toggle_select(self) -> None:
+        files = self.query_one("#stash-files", FilesTable)
+        if not files.has_focus:
+            files.focus()  # space from the stash list jumps into the files pane
+        row = files.cursor_row
+        if not (0 <= row < len(self._files)):
+            return
+        change = self._files[row]
+        self._selected_files.symmetric_difference_update({change.path})
+        files.update_cell(change.path, "file", self._render_row(change))
+        self._update_files_header()
+        if row < len(self._files) - 1:  # advance for fast marking
+            files.move_cursor(row=row + 1, animate=False)
+
+    def action_unstash(self) -> None:
+        if self._current is None:
+            return
+        files = self.query_one("#stash-files", FilesTable)
+        if files.has_focus:
+            paths = sorted(self._selected_files)
+            if not paths and 0 <= files.cursor_row < len(self._files):
+                paths = [self._files[files.cursor_row].path]
+            if paths:
+                self._restore_files(self._current, paths)
+            return
+        self._apply(self._current, drop=False)
+
+    def action_pop(self) -> None:
+        if self._current is not None:
+            self._apply(self._current, drop=True)
+
+    @work(exclusive=True, group="stash-mutate")
+    async def _apply(self, entry: StashEntry, drop: bool) -> None:
+        try:
+            await self.git.stash_apply(entry, drop=drop)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
+            return
+        self.notify(f"{'Popped' if drop else 'Applied'} {entry.ref}", timeout=3)
+        self._refresh_after_mutation()
+
+    @work(exclusive=True, group="stash-mutate")
+    async def _restore_files(self, entry: StashEntry, paths: list[str]) -> None:
+        try:
+            await self.git.stash_restore_files(entry, paths)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
+            return
+        self._selected_files.clear()
+        count = len(paths)
+        self.notify(f"Restored {count} file{'s' if count != 1 else ''} from {entry.ref}", timeout=3)
+        self._refresh_after_mutation()
+
+    def _refresh_after_mutation(self) -> None:
+        self.refresh_stashes()
+        from grove.views.changes_view import ChangesView
+
+        for view in self.app.query(ChangesView):
+            view.refresh_status()

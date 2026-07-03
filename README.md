@@ -2,12 +2,14 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is read-only, with one exception: branch checkout.** It never otherwise
-touches your repository, index, or working tree. The git layer enforces this with a
-subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a mutating
-command), so the guarantee is structural, not a convention. Checkout is the single
-sanctioned mutation: a dedicated `switch_branch` method runs plain `git switch`
-(no force flags), so git itself refuses to clobber conflicting uncommitted changes.
+**Grove is read-only, with two exceptions: branch checkout and the stash.** It never
+otherwise touches your repository, index, or working tree. The git layer enforces this
+with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
+mutating command), so the guarantee is structural, not a convention. Each sanctioned
+mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
+`stash_restore_files`) that runs plain git with no force flags, so git itself refuses
+to clobber conflicting uncommitted changes (selective unstash adds its own guard,
+since `git restore` would overwrite silently).
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -42,6 +44,14 @@ clears it.
 Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
 if uncommitted changes conflict; remote branches and tags are not checkout-able).
 
+Stash: in Local Changes, `space` marks/unmarks files and `t` stashes the marked files
+(or everything if none are marked) after prompting for an optional message —
+untracked files are included. In the Stash tab, `u` on the stash list applies the
+stash (keeping it) and `p` pops it (apply + drop); `space` marks files in the
+files pane (jumping focus there if needed) and `u` then restores just the marked
+files from the stash into the working tree (the stash entry is untouched, and
+files with uncommitted local changes are refused rather than overwritten).
+
 Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane
 follows the highlighted commit; press `f` to switch it to all files that differ
@@ -72,8 +82,10 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   branches vs their upstream, current-branch surfacing, re-truncation on resize,
   capped graph width for very wide histories
 
-- Post-M3 (continued): branch checkout (`o`) — the single sanctioned mutation
+- Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`t` to stash
+  selected files, `u`/`p` to apply/pop, per-file restore from a stash)
 
-Apart from branch checkout, Grove stays a read-only viewer by design — no staging,
-stash apply, or other mutating actions will be added. Possible future polish: CI
-status column, checkout of remote branches (creating a local tracking branch).
+Apart from branch checkout and the stash lifecycle, Grove stays a read-only viewer
+by design — no staging, committing, or other mutating actions will be added.
+Possible future polish: CI status column, checkout of remote branches (creating a
+local tracking branch).

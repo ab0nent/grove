@@ -1,16 +1,19 @@
 """Async wrapper around the git CLI.
 
-Grove is a read-only git viewer with one sanctioned exception: switching
-branches (``switch_branch``). Every other git call goes through ``_run``,
-which rejects any subcommand not on the read-only allowlist — so the
-guarantee holds no matter what the UI layer does. New mutations must not be
-added to the allowlist; give them their own explicit, documented method like
-``switch_branch`` so each exception stays visible and reviewable.
+Grove is a read-only git viewer with a small set of sanctioned mutations:
+switching branches (``switch_branch``) and the stash lifecycle
+(``stash_push``, ``stash_apply``, ``stash_restore_files``). Every other git
+call goes through ``_run``, which rejects any subcommand not on the read-only
+allowlist — so the guarantee holds no matter what the UI layer does. New
+mutations must not be added to the allowlist; give them their own explicit,
+documented method like the ones above so each exception stays visible and
+reviewable.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -82,7 +85,7 @@ class GitService:
         return stdout.decode(errors="replace")
 
     async def switch_branch(self, branch: str) -> None:
-        """Check out *branch* — the single sanctioned mutation in Grove.
+        """Check out *branch* — a sanctioned mutation (see module docstring).
 
         Deliberately bypasses the read-only allowlist (via ``_exec``): every
         other operation stays read-only, and this one uses plain ``git switch``
@@ -90,6 +93,58 @@ class GitService:
         changes that would conflict.
         """
         await self._exec("switch", branch)
+
+    async def stash_push(
+        self, paths: Sequence[str] | None = None, message: str | None = None
+    ) -> str:
+        """Stash working-tree changes — a sanctioned mutation (see module docstring).
+
+        *paths* limits the stash to those files (``None`` stashes everything);
+        untracked files are included either way. Returns git's stdout so the
+        caller can surface "No local changes to save".
+        """
+        args = ["stash", "push", "--include-untracked"]
+        if message:
+            args += ["--message", message]
+        if paths:
+            args += ["--", *paths]
+        return await self._exec(*args)
+
+    async def stash_apply(self, entry: StashEntry, *, drop: bool = False) -> None:
+        """Apply a stash to the working tree — a sanctioned mutation.
+
+        ``drop=True`` pops instead (the stash is dropped only if the apply
+        succeeds). Plain ``apply``/``pop`` with no force flags: git itself
+        refuses when uncommitted changes would be overwritten.
+        """
+        await self._exec("stash", "pop" if drop else "apply", entry.ref)
+
+    async def stash_restore_files(self, entry: StashEntry, paths: Sequence[str]) -> None:
+        """Selective unstash: copy *paths* out of a stash into the working
+        tree — a sanctioned mutation. The stash entry itself is untouched.
+
+        ``git restore --source`` would silently clobber local edits, so this
+        refuses any path that currently has uncommitted changes.
+        """
+        dirty = {change.path for change in await self.status()}
+        blocked = sorted(set(paths) & dirty)
+        if blocked:
+            raise GitError(
+                ("restore", "--source", entry.ref),
+                1,
+                "refusing to overwrite uncommitted changes: " + ", ".join(blocked),
+            )
+        for path in paths:
+            try:
+                await self._exec("restore", "--source", entry.ref, "--worktree", "--", path)
+            except GitError as error:
+                # Files untracked at stash time live on the stash's third parent.
+                try:
+                    await self._exec(
+                        "restore", "--source", f"{entry.ref}^3", "--worktree", "--", path
+                    )
+                except GitError:
+                    raise error from None
 
     async def log(
         self,

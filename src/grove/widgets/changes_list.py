@@ -24,9 +24,10 @@ STATUS_STYLES = {
 }
 
 
-def render_change(change: WorkingChange) -> Text:
+def render_change(change: WorkingChange, selected: bool = False) -> Text:
     path = PurePosixPath(change.path)
-    text = Text(path.name, style=STATUS_STYLES.get(change.status, ""))
+    text = Text("● " if selected else "  ", style="#98c379")
+    text.append(path.name, style=STATUS_STYLES.get(change.status, ""))
     parent = str(path.parent)
     if parent != ".":
         text.append(f"  {parent}", style="dim")
@@ -37,6 +38,8 @@ def render_change(change: WorkingChange) -> Text:
 
 class ChangesListPanel(Vertical):
     BINDINGS = [
+        ("space", "toggle_select", "Select"),
+        ("t", "stash", "Stash"),
         ("h", "file_history", "History"),
         ("y", "copy_path", "Copy path"),
     ]
@@ -53,6 +56,7 @@ class ChangesListPanel(Vertical):
         super().__init__()
         self.git = git
         self._changes: list[WorkingChange] = []
+        self._selected: set[str] = set()
         self._loaded = False
 
     def compose(self) -> ComposeResult:
@@ -77,11 +81,14 @@ class ChangesListPanel(Vertical):
         row = table.cursor_row
         previous_path = self._changes[row].path if 0 <= row < len(self._changes) else None
         self._changes = changes
+        self._selected &= {change.path for change in changes}
         count = len(changes)
         self.border_title = f"Changes — {count} file{'s' if count != 1 else ''}"
         table.clear()
         for change in changes:
-            table.add_row(render_change(change), key=change.path)
+            table.add_row(
+                render_change(change, change.path in self._selected), key=change.path
+            )
         if not changes:
             self.post_message(self.Emptied())
             return
@@ -115,3 +122,50 @@ class ChangesListPanel(Vertical):
         if change is not None:
             self.app.copy_to_clipboard(change.path)
             self.notify(f"Copied {change.path}", timeout=2)
+
+    def action_toggle_select(self) -> None:
+        change = self._selected_change()
+        if change is None:
+            return
+        self._selected.symmetric_difference_update({change.path})
+        table = self.query_one(DataTable)
+        table.update_cell(
+            change.path, "file", render_change(change, change.path in self._selected)
+        )
+        if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
+            table.move_cursor(row=table.cursor_row + 1, animate=False)
+
+    def action_stash(self) -> None:
+        from grove.widgets.stash_modal import StashModal
+
+        if not self._changes:
+            self.notify("Nothing to stash", timeout=2)
+            return
+        count = len(self._selected) or len(self._changes)
+        scope = "selected" if self._selected else "changed"
+        summary = f"Stash {count} {scope} file{'s' if count != 1 else ''}"
+        self.app.push_screen(StashModal(summary), self._on_stash_message)
+
+    def _on_stash_message(self, message: str | None) -> None:
+        if message is None:
+            return  # cancelled
+        self._stash(sorted(self._selected) or None, message or None)
+
+    @work(exclusive=True, group="stash")
+    async def _stash(self, paths: list[str] | None, message: str | None) -> None:
+        try:
+            output = await self.git.stash_push(paths, message)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
+            return
+        if "No local changes" in output:
+            self.notify("No local changes to save", timeout=3)
+            return
+        self._selected.clear()
+        count = len(paths) if paths else len(self._changes)
+        self.notify(f"Stashed {count} file{'s' if count != 1 else ''}", timeout=3)
+        self.refresh_status()
+        from grove.views.stash_view import StashView
+
+        for view in self.app.query(StashView):
+            view.refresh_stashes()
