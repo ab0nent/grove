@@ -1,12 +1,13 @@
 """M3: working-tree status, diff parsing, and the Local Changes tab."""
 
-from textual.widgets import DataTable, RichLog, TabbedContent
+from textual.widgets import Button, DataTable, RichLog, TabbedContent
 
 from grove.app import GroveApp
 from grove.git.diff import parse_diff
 from grove.git.service import GitService
 from grove.git.status import parse_status
 from grove.widgets.changes_list import ChangesListPanel
+from grove.widgets.commit_panel import CommitPanel
 from grove.widgets.diff_view import DiffPanel
 from tests.conftest import git
 
@@ -216,64 +217,174 @@ async def test_rollback_key_discards_changes(repo):
         assert (repo / "a.txt").read_text() == "one\nmore\n"
 
 
-async def test_commit_key_commits_marked_file(repo):
-    (repo / "a.txt").write_text("edited\n")
-    (repo / "other.txt").write_text("not committed\n")
-    app = GroveApp(repo)
-    async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.pause(0.3)
-        await pilot.press("1")
-        await pilot.pause(0.5)
-        panel = app.query_one(ChangesListPanel)
-        table = panel.query_one(DataTable)
-        for _ in range(50):
-            if table.row_count == 2:
-                break
-            await pilot.pause(0.05)
-        assert [(c.status, c.path) for c in panel._changes] == [
-            ("M", "a.txt"),
-            ("?", "other.txt"),
-        ]
-
-        await pilot.press("space")  # mark a.txt (cursor starts on it)
-        await pilot.press("c")  # commit modal
-        await pilot.pause(0.3)
-        await pilot.press(*"edit-a")  # type the message into the modal's input
-        await pilot.press("enter")
-        for _ in range(50):
-            if len(panel._changes) == 1:
-                break
-            await pilot.pause(0.05)
-        assert [(c.status, c.path) for c in panel._changes] == [("?", "other.txt")]
-        commits = await app.git.log(limit=1)
-        assert commits[0].subject == "edit-a"
+async def _changes_panel(app, pilot, rows):
+    """Switch to Local Changes and wait for the file table to populate."""
+    await pilot.press("1")
+    panel = app.query_one(ChangesListPanel)
+    table = panel.query_one(DataTable)
+    for _ in range(50):
+        if table.row_count == rows:
+            break
+        await pilot.pause(0.05)
+    assert table.row_count == rows
+    return panel
 
 
-async def test_commit_key_without_marks_skips_untracked(repo):
+async def test_tracked_changes_marked_by_default_untracked_not(repo):
+    from textual.widgets import Static
+
     (repo / "a.txt").write_text("edited\n")
     (repo / "other.txt").write_text("never added\n")
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("1")
-        await pilot.pause(0.5)
-        panel = app.query_one(ChangesListPanel)
-        table = panel.query_one(DataTable)
+        panel = await _changes_panel(app, pilot, 2)
+        assert panel._selected == {"a.txt"}
+        # the commit section and the color/mark legend appear alongside the changes
+        assert panel.query_one(CommitPanel).display is True
+        assert panel.query_one("#changes-legend", Static).display is True
+
+
+async def test_unmark_survives_refresh(repo):
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        assert panel._selected == {"a.txt"}
+        await pilot.press("space")  # explicitly unmark the default-marked file
+        assert panel._selected == set()
+        (repo / "b.txt").write_text("also edited\n")
+        git(repo, "add", "b.txt")  # force a status change so refresh rebuilds
+        panel.refresh_status()
         for _ in range(50):
-            if table.row_count == 2:
+            if len(panel._changes) == 2:
                 break
             await pilot.pause(0.05)
+        # the new file is auto-marked; the explicit unmark is respected
+        assert panel._selected == {"b.txt"}
+        await pilot.pause(0.3)  # let the diff panel finish loading the selection
 
-        await pilot.press("c")  # nothing marked: commit-all must leave '?' files alone
+
+async def test_commit_section_commits_marked_files(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "other.txt").write_text("not committed\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 2)
+        # a.txt (M) is auto-marked, other.txt (?) is not
+        assert panel._selected == {"a.txt"}
+        await pilot.press("c")  # focus the commit message editor
+        await pilot.pause(0.1)
         await pilot.press(*"edit-a")
-        await pilot.press("enter")
+        await pilot.press("ctrl+s")
         for _ in range(50):
             if len(panel._changes) == 1:
                 break
             await pilot.pause(0.05)
         assert [(c.status, c.path) for c in panel._changes] == [("?", "other.txt")]
         assert (await app.git.log(limit=1))[0].subject == "edit-a"
+        # the editor clears after a successful commit
+        assert panel.query_one(CommitPanel).message == ""
+
+
+async def test_commit_button_commits_marked_files(repo):
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        commit_panel = panel.query_one(CommitPanel)
+        commit_panel.set_message("via button")
+        await pilot.pause(0.1)
+        commit_panel.query_one("#commit-button", Button).press()
+        for _ in range(50):
+            if not panel._changes:
+                break
+            await pilot.pause(0.05)
+        assert panel._changes == []
+        assert (await app.git.log(limit=1))[0].subject == "via button"
+        # nothing left to commit: the section hides again
+        assert commit_panel.display is False
+
+
+async def test_commit_with_everything_unmarked_notifies(repo):
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        await pilot.press("space")  # unmark the only file
+        commit_panel = panel.query_one(CommitPanel)
+        commit_panel.set_message("nope")
+        commit_panel.query_one("#commit-button", Button).press()
+        await pilot.pause(0.5)
+        # nothing was committed and the message is kept for a retry
+        assert len(panel._changes) == 1
+        assert (await app.git.log(limit=1))[0].subject != "nope"
+        assert commit_panel.message == "nope"
+
+
+async def test_commit_empty_message_does_nothing(repo):
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        panel.query_one(CommitPanel).query_one("#commit-button", Button).press()
+        await pilot.pause(0.5)
+        assert len(panel._changes) == 1  # still uncommitted
+
+
+async def test_generate_button_hidden_without_ai(repo, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))  # fresh config: AI off
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        assert app.ai_available is False
+        assert panel.query_one("#commit-generate", Button).display is False
+
+
+async def test_commit_and_push_opens_push_confirmation(repo):
+    from grove.widgets.confirm_modal import ConfirmModal
+
+    # a bare origin so the push flow has somewhere to point
+    origin = repo.parent / f"{repo.name}-origin.git"
+    git(repo, "init", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "config", "push.default", "simple")
+    git(repo, "push", "--set-upstream", "origin", "main")
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        commit_panel = panel.query_one(CommitPanel)
+        commit_panel.set_message("commit and push")
+        commit_panel.query_one("#commit-push-button", Button).press()
+        # commit lands first, then the sanctioned push confirmation appears
+        for _ in range(50):
+            if isinstance(app.screen, ConfirmModal):
+                break
+            await pilot.pause(0.05)
+        assert isinstance(app.screen, ConfirmModal)
+        assert (await app.git.log(limit=1))[0].subject == "commit and push"
+        await pilot.press("enter")  # confirm the push
+        import subprocess
+
+        for _ in range(50):
+            remote = subprocess.run(
+                ["git", "-C", str(origin), "log", "-1", "--format=%s"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if remote == "commit and push":
+                break
+            await pilot.pause(0.1)
+        assert remote == "commit and push"
 
 
 async def test_changes_tab_clean_repo_shows_empty_state(repo):

@@ -208,7 +208,10 @@ async def _focused_tree(app, pilot):
     from textual.widgets import Tree
 
     await pilot.press("2")
-    tree = app.query_one(BranchTreePanel).query_one(Tree)
+    panel = app.query_one(BranchTreePanel)
+    # under full-suite load the panel's children may not be composed yet
+    assert await _wait_for(pilot, lambda: bool(panel.query(Tree)))
+    tree = panel.query_one(Tree)
     assert await _wait_for(pilot, lambda: find_node(tree.root, "main") is not None)
     tree.focus()
     return tree

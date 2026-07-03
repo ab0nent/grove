@@ -69,8 +69,14 @@ class GroveApp(App):
         border-title-color: $text;
     }
     ChangesListPanel DataTable {
-        height: 100%;
+        height: 1fr;
         scrollbar-size-vertical: 1;
+    }
+    #changes-legend {
+        height: auto;
+        padding: 0 1;
+        border-top: solid $primary 30%;
+        border-title-color: $text-muted;
     }
     DiffPanel {
         width: 68%;
@@ -269,6 +275,11 @@ class GroveApp(App):
             self.query_one(AIView).render_status()
         except NoMatches:
             pass
+        # AI availability gates the commit panel's draft button too
+        from grove.widgets.commit_panel import CommitPanel
+
+        for panel in self.query(CommitPanel):
+            panel.refresh_ai_gate()
 
 
 def main() -> None:

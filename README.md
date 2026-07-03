@@ -139,7 +139,9 @@ The log follows a rename when it was filtered on the old name; if the
 branch the log is filtered on disappears (renamed or deleted, in Grove or outside),
 the log falls back to HEAD instead of erroring.
 
-In Local Changes, per-file housekeeping actions work on the `space`-marked files if
+In Local Changes, files carry JetBrains-style marks: tracked changes are marked by
+default, untracked files are not, and `space` toggles a mark (explicit unmarks
+survive refreshes). Per-file housekeeping actions work on the marked files if
 any are marked, otherwise the file under the cursor — and each action only touches
 files with the status it applies to: `t` adds untracked files to version control
 (`git add`, JetBrains "Add to VCS"); `u` untracks newly-added files again
@@ -150,16 +152,23 @@ after a confirmation prompt — a rename is fully reverted (original restored, r
 copy removed). Tracked content is never deleted, and files git already tracks can't
 be re-added.
 
-Commit: in Local Changes, `c` commits the `space`-marked files (or, if none are
-marked, everything except untracked files) after prompting for a required commit
-message. Untracked files are committed only when explicitly marked — then they are
-added and committed in one step; a commit-everything never sweeps them in. Only the
-chosen files end up in the commit (`git commit --only`); conflicted files are
-refused. The new commit shows up in the Log tab immediately.
+Commit: whenever there are changes, a commit section appears below the file list —
+a message editor with Commit and Commit and Push buttons (and a Generate button
+that drafts the message with AI when AI is enabled; `ctrl+g` does the same). A
+legend between the file list and the editor explains the status colors (modified /
+added / deleted / renamed / untracked / conflict) and the `●` mark (marked files go
+into the commit or stash; unmarked files are skipped). `c` jumps into the editor, `ctrl+s`
+commits, `escape` returns to the file list. The commit takes exactly the marked
+files — since tracked changes are marked by default, that is "everything except
+untracked" until you adjust the marks; untracked files are committed only when
+explicitly marked (added and committed in one step), and with nothing marked the
+commit refuses. Only the chosen files end up in the commit (`git commit --only`);
+conflicted files are refused. The new commit shows up in the Log tab immediately.
+Commit and Push runs the same commit, then the usual push confirmation prompt.
 
-Stash: in Local Changes, `space` marks/unmarks files and `s` stashes the marked files
-(or everything if none are marked) after prompting for an optional message —
-untracked files are included. In the Stash tab, `u` on the stash list applies the
+Stash: in Local Changes, `s` stashes the marked files (or everything, untracked
+included, if none are marked) after prompting for an optional message — with the
+default marks that means tracked changes; mark untracked files to sweep them in. In the Stash tab, `u` on the stash list applies the
 stash (keeping it), `p` pops it (apply + drop), and `x` deletes it after a
 confirmation prompt (the stashed changes are discarded); `space` marks files in the
 files pane (jumping focus there if needed) and `u` then restores just the marked
@@ -206,8 +215,9 @@ shows the status; the settings persist to `~/.config/grove/config.json` (or
 `$XDG_CONFIG_HOME/grove/config.json`). The AI features only activate when the tab is
 enabled *and* the health check passes — otherwise the keys below report that AI is off.
 
-- **Commit message** — in the commit modal (`c` in Local Changes), `ctrl+g` drafts a
-  message from the diff of the files being committed and fills the input.
+- **Commit message** — in the commit section under the Local Changes file list, the
+  Generate button (or `ctrl+g`) drafts a message from the diff of the marked files
+  and fills the editor.
 - **Commit summary** — in the Log tab, `g` on the selected commit shows a one/two-sentence
   summary in the details pane (cached per commit).
 - **Working-tree summary** — in Local Changes, `g` summarizes all uncommitted changes
@@ -247,8 +257,9 @@ client, also no Textual imports); `src/grove/config.py` persists user settings; 
 - Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`s` to stash
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
   delete a stash with confirmation), per-file local-changes housekeeping (`t` add
-  to VCS, `u` untrack, `x` delete untracked, `z` rollback), committing (`c` on
-  marked files, or everything-but-untracked when none are marked; message required),
+  to VCS, `u` untrack, `x` delete untracked, `z` rollback), committing (an embedded
+  commit section with Commit / Commit and Push; tracked changes marked by default,
+  message required),
   history editing in the Log tab (`p` cherry-pick, `r` revert, `z` undo commit,
   `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
   commits at the tip of the current branch), branch management in the tree (`n` new

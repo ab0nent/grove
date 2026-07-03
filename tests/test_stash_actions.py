@@ -215,8 +215,8 @@ async def test_stash_selected_then_unstash_end_to_end(repo):
         table = app.query_one(ChangesListPanel).query_one(DataTable)
         assert await _wait_for(pilot, lambda: table.row_count == 2)
 
-        # select a.txt only, stash it through the modal (no message)
-        await pilot.press("space")
+        # a.txt (tracked) is marked by default, new.txt (untracked) is not —
+        # so the stash takes a.txt only; stash it through the modal (no message)
         await pilot.press("s")
         assert await _wait_for(pilot, lambda: isinstance(app.screen, StashModal))
         await pilot.press("enter")

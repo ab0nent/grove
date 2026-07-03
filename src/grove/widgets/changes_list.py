@@ -10,10 +10,11 @@ from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.message import Message
-from textual.widgets import DataTable
+from textual.widgets import DataTable, Static
 
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
+from grove.widgets.commit_panel import CommitPanel
 
 STATUS_STYLES = {
     "A": "#98c379",
@@ -23,6 +24,28 @@ STATUS_STYLES = {
     "?": "#d19a66",
     "U": "#e06c75",
 }
+
+# status → legend word, in display order; each word renders in its own color
+LEGEND_STATUSES = [
+    ("M", "modified"),
+    ("A", "added"),
+    ("D", "deleted"),
+    ("R", "renamed"),
+    ("?", "untracked"),
+    ("U", "conflict"),
+]
+
+
+def legend_text() -> Text:
+    """Two-line key for the file list: what the colors mean, what a mark means."""
+    text = Text()
+    text.append("● ", style="#98c379")
+    text.append("in commit/stash · space (un)selects\n", style="dim")
+    for index, (status, word) in enumerate(LEGEND_STATUSES):
+        if index:
+            text.append(" ")
+        text.append(word, style=STATUS_STYLES[status])
+    return text
 
 
 def render_change(change: WorkingChange, selected: bool = False) -> Text:
@@ -67,10 +90,20 @@ class ChangesListPanel(Vertical):
         self.git = git
         self._changes: list[WorkingChange] = []
         self._selected: set[str] = set()
+        # paths the user explicitly unmarked — tracked files are marked by
+        # default (JetBrains-style), so refreshes must not re-mark these
+        self._unmarked: set[str] = set()
         self._loaded = False
 
     def compose(self) -> ComposeResult:
         yield DataTable(cursor_type="row", show_header=False)
+        legend = Static(legend_text(), id="changes-legend")
+        legend.border_title = "Legend"  # rendered on the section's top border
+        legend.display = False  # shown by refresh_status once there are changes
+        yield legend
+        panel = CommitPanel()
+        panel.display = False
+        yield panel
 
     def on_mount(self) -> None:
         self.border_title = "Changes"
@@ -90,6 +123,13 @@ class ChangesListPanel(Vertical):
         # posted before the no-change early return: an external checkout can
         # move HEAD without touching the status, and the branch must still update
         self.post_message(self.BranchLoaded(branch))
+        # the commit section and legend only show when there is something to
+        # commit; the AI-draft button can appear later (health check finishes
+        # after mount)
+        commit_panel = self.query_one(CommitPanel)
+        commit_panel.display = bool(changes)
+        commit_panel.refresh_ai_gate()
+        self.query_one("#changes-legend", Static).display = bool(changes)
         if self._loaded and changes == self._changes:
             return  # nothing moved; don't disturb cursor or diff panel
         self._loaded = True
@@ -97,7 +137,15 @@ class ChangesListPanel(Vertical):
         row = table.cursor_row
         previous_path = self._changes[row].path if 0 <= row < len(self._changes) else None
         self._changes = changes
-        self._selected &= {change.path for change in changes}
+        # tracked changes are marked by default (JetBrains-style checkboxes);
+        # untracked files stay unmarked unless the user explicitly marks them,
+        # and explicit unmarks survive refreshes
+        self._unmarked &= {change.path for change in changes}
+        self._selected = {
+            change.path
+            for change in changes
+            if change.status != "?" and change.path not in self._unmarked
+        } | (self._selected & {change.path for change in changes if change.status == "?"})
         table.clear()
         for change in changes:
             table.add_row(
@@ -135,7 +183,12 @@ class ChangesListPanel(Vertical):
         change = self._selected_change()
         if change is None:
             return
-        self._selected.symmetric_difference_update({change.path})
+        if change.path in self._selected:
+            self._selected.discard(change.path)
+            self._unmarked.add(change.path)
+        else:
+            self._selected.add(change.path)
+            self._unmarked.discard(change.path)
         table = self.query_one(DataTable)
         table.update_cell(
             change.path, "file", render_change(change, change.path in self._selected)
@@ -244,42 +297,58 @@ class ChangesListPanel(Vertical):
     # statuses commit_changes accepts — everything but conflicted (U)
     COMMITTABLE = {"A", "M", "D", "R", "T", "?"}
 
-    def action_commit(self) -> None:
-        from grove.widgets.commit_modal import CommitModal
-
+    def _commit_targets(self) -> list[str]:
+        """Marked committable paths. Tracked changes are marked by default, so
+        this is "everything except untracked" until the user adjusts the marks —
+        untracked files are only ever committed when explicitly marked."""
         eligible = {c.path for c in self._changes if c.status in self.COMMITTABLE}
-        # untracked files are only committed when explicitly marked — a
-        # commit-everything must not sweep in files the user never added
-        targets = sorted(self._selected & eligible) or [
-            c.path for c in self._changes if c.status in self.COMMITTABLE and c.status != "?"
-        ]
+        return sorted(self._selected & eligible)
+
+    def action_commit(self) -> None:
+        # `c` moves into the commit section; commit itself is the panel's
+        # explicit ctrl+s / button press with a non-empty message
+        if self._changes:
+            self.query_one(CommitPanel).focus_message()
+
+    def on_commit_panel_commit_requested(self, event: CommitPanel.CommitRequested) -> None:
+        event.stop()
+        targets = self._commit_targets()
         if not targets:
-            self.notify("Nothing to commit", timeout=2)
+            self.notify("Nothing to commit — mark files with space", timeout=3)
             return
-        count = len(targets)
-        scope = "selected" if self._selected else "changed"
-        summary = f"Commit {count} {scope} file{'s' if count != 1 else ''}"
-        # WorkingChange objects for the target paths — the modal uses these to build a
-        # diff for AI message generation (when AI is enabled and healthy)
-        target_set = set(targets)
-        target_changes = [c for c in self._changes if c.path in target_set]
+        self._commit(targets, event.message, push=event.push)
 
-        def on_message(message: str | None) -> None:
-            if message:
-                self._commit(targets, message)
+    def on_commit_panel_generate_requested(self, event: CommitPanel.GenerateRequested) -> None:
+        event.stop()
+        targets = set(self._commit_targets())
+        target_changes = [c for c in self._changes if c.path in targets]
+        if not target_changes:
+            self.notify("Nothing to commit — mark files with space", timeout=3)
+            return
+        self._generate_message(target_changes)
 
-        self.app.push_screen(
-            CommitModal(summary, git=self.git, changes=target_changes), on_message
-        )
+    @work(exclusive=True, group="ai-commit")
+    async def _generate_message(self, changes: list[WorkingChange]) -> None:
+        from grove.ai import AIError
+
+        self.notify("Generating commit message…", timeout=2)
+        try:
+            diff = await self.git.combined_working_diff(changes)
+            message = await self.app.ai.generate_commit_message(diff)
+        except (GitError, AIError) as error:
+            self.notify(str(error), severity="error", title="AI")
+            return
+        # drafted only: the user still edits and explicitly commits it
+        self.query_one(CommitPanel).set_message(message)
 
     @work(exclusive=True, group="file-mutate")
-    async def _commit(self, paths: list[str], message: str) -> None:
+    async def _commit(self, paths: list[str], message: str, *, push: bool = False) -> None:
         try:
             await self.git.commit_changes(paths, message)
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git commit")
             return
-        self._selected.clear()
+        self.query_one(CommitPanel).clear_message()
         count = len(paths)
         self.notify(f"Committed {count} file{'s' if count != 1 else ''}", timeout=3)
         self.refresh_status()
@@ -292,6 +361,11 @@ class ChangesListPanel(Vertical):
             tree.load_refs(keep_expanded=True)
         for graph in self.app.query(CommitGraphPanel):
             graph.reload()
+        if push:
+            # Commit and Push: reuse the branch tree's sanctioned push flow —
+            # its ConfirmModal (and the no-upstream publish second confirmation)
+            # is still required before anything reaches the remote
+            self.app.query_one(BranchTreePanel).action_push()
 
     def action_stash(self) -> None:
         from grove.widgets.stash_modal import StashModal
