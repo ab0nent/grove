@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
@@ -113,7 +114,15 @@ class BranchTreePanel(Vertical):
             self._add_group(child, group[name], expand=expand)
         for name in leaves:
             ref: Ref = group[name]
-            label = f"{name} ✦" if ref.is_head else name
+            label = Text(name)
+            if ref.is_head:
+                label.append(" ✦")
+            if ref.ahead:
+                label.append(f" ↑{ref.ahead}", style="#98c379")
+            if ref.behind:
+                label.append(f" ↓{ref.behind}", style="#e06c75")
+            if ref.upstream_gone:
+                label.append(" ⚠gone", style="dim #d19a66")
             node.add_leaf(label, data=ref.name)
 
     def on_input_changed(self, event: Input.Changed) -> None:

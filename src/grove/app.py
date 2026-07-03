@@ -13,6 +13,7 @@ from textual.widgets import Footer, TabbedContent, TabPane
 from grove.git.service import GitError, GitService
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
+from grove.views.stash_view import StashView
 
 
 class GroveApp(App):
@@ -78,11 +79,31 @@ class GroveApp(App):
         scrollbar-size-horizontal: 1;
         background: $surface;
     }
+    #stash-list {
+        width: 55%;
+        height: 100%;
+        scrollbar-size-vertical: 1;
+    }
+    #stash-files-side {
+        width: 45%;
+        border-left: solid $primary 30%;
+    }
+    #stash-files-header {
+        height: 1;
+        padding: 0 1;
+        color: $text-muted;
+        background: $boost;
+    }
+    #stash-files {
+        height: 1fr;
+        scrollbar-size-vertical: 1;
+    }
     """
 
     BINDINGS = [
         ("1", "show_tab('tab-local-changes')", "Changes"),
         ("2", "show_tab('tab-log')", "Log"),
+        ("3", "show_tab('tab-stash')", "Stash"),
         ("q", "quit", "Quit"),
         ("r", "refresh", "Refresh"),
     ]
@@ -124,6 +145,7 @@ class GroveApp(App):
             self.query_one(CommitGraphPanel).reload()
         if worktree_changed:
             self.query_one(ChangesView).refresh_status()
+            self.query_one(StashView).refresh_stashes()
 
     def compose(self) -> ComposeResult:
         with TabbedContent(initial="tab-log"):
@@ -131,11 +153,15 @@ class GroveApp(App):
                 yield ChangesView(self.git)
             with TabPane("Log", id="tab-log"):
                 yield LogView(self.git)
+            with TabPane("Stash", id="tab-stash"):
+                yield StashView(self.git)
         yield Footer()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         if event.pane.id == "tab-local-changes":
             self.query_one(ChangesView).refresh_status()
+        elif event.pane.id == "tab-stash":
+            self.query_one(StashView).refresh_stashes()
 
     def action_show_tab(self, pane_id: str) -> None:
         from textual.widgets import DataTable
@@ -155,6 +181,7 @@ class GroveApp(App):
         graph = self.query_one(CommitGraphPanel)
         graph.set_ref(graph._ref)
         self.query_one(ChangesView).refresh_status()
+        self.query_one(StashView).refresh_stashes()
 
 
 def main() -> None:

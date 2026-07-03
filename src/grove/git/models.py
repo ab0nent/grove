@@ -33,6 +33,31 @@ class Ref:
     """One of ``local`` | ``remote`` | ``tag``."""
     sha: str
     is_head: bool = False
+    ahead: int = 0
+    """Commits ahead of the upstream (local branches only)."""
+    behind: int = 0
+    """Commits behind the upstream (local branches only)."""
+    upstream_gone: bool = False
+    """The configured upstream branch no longer exists."""
+
+
+@dataclass(frozen=True, slots=True)
+class StashEntry:
+    ref: str
+    """Reflog selector, e.g. ``stash@{0}``."""
+    sha: str
+    authored_at: datetime
+    message: str
+    """Full stash subject, e.g. ``WIP on main: abc123 fix thing``."""
+
+    @property
+    def branch(self) -> str | None:
+        """Branch the stash was made on, parsed from the conventional subject."""
+        for prefix in ("WIP on ", "On "):
+            if self.message.startswith(prefix):
+                rest = self.message[len(prefix):]
+                return rest.split(":", 1)[0] if ":" in rest else None
+        return None
 
 
 @dataclass(frozen=True, slots=True)

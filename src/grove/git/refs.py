@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
+
 from grove.git.models import Ref
 
-REFS_FORMAT = "%(refname)%09%(refname:short)%09%(objectname)%09%(HEAD)"
+REFS_FORMAT = "%(refname)%09%(refname:short)%09%(objectname)%09%(HEAD)%09%(upstream:track)"
 
 _KINDS = {
     "refs/heads/": "local",
@@ -12,17 +14,32 @@ _KINDS = {
     "refs/tags/": "tag",
 }
 
+_AHEAD = re.compile(r"ahead (\d+)")
+_BEHIND = re.compile(r"behind (\d+)")
+
 
 def parse_refs(output: str) -> list[Ref]:
     refs: list[Ref] = []
     for line in output.splitlines():
         if not line.strip():
             continue
-        refname, short, sha, head = (line.split("\t") + [""])[:4]
+        refname, short, sha, head, track = (line.split("\t") + [""] * 5)[:5]
         kind = next((k for prefix, k in _KINDS.items() if refname.startswith(prefix)), None)
         if kind is None:
             continue
         if kind == "remote" and short.endswith("/HEAD"):
             continue  # symbolic origin/HEAD is noise in a branch tree
-        refs.append(Ref(name=short, kind=kind, sha=sha, is_head=head == "*"))
+        ahead_match = _AHEAD.search(track)
+        behind_match = _BEHIND.search(track)
+        refs.append(
+            Ref(
+                name=short,
+                kind=kind,
+                sha=sha,
+                is_head=head == "*",
+                ahead=int(ahead_match.group(1)) if ahead_match else 0,
+                behind=int(behind_match.group(1)) if behind_match else 0,
+                upstream_gone=track.strip() == "[gone]",
+            )
+        )
     return refs

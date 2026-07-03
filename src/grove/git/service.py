@@ -13,14 +13,26 @@ from pathlib import Path
 
 from grove.git.blame import parse_blame
 from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
-from grove.git.models import BlameLine, Commit, FileChange, Ref, WorkingChange
+from grove.git.models import BlameLine, Commit, FileChange, Ref, StashEntry, WorkingChange
 from grove.git.refs import REFS_FORMAT, parse_refs
+from grove.git.stash import STASH_FORMAT, parse_stash_list
 from grove.git.status import parse_status
 
 
 # Grove's read-only contract: only inspection subcommands may run.
 READONLY_COMMANDS = frozenset(
-    {"log", "show", "diff", "diff-tree", "status", "for-each-ref", "branch", "rev-parse", "blame"}
+    {
+        "log",
+        "show",
+        "diff",
+        "diff-tree",
+        "status",
+        "for-each-ref",
+        "branch",
+        "rev-parse",
+        "blame",
+        "stash",
+    }
 )
 
 
@@ -47,6 +59,8 @@ class GitService:
             )
         if args[0] == "branch" and not any(a.startswith("--contains") for a in args):
             raise ReadOnlyViolation("git branch is only allowed in --contains (listing) form")
+        if args[0] == "stash" and (len(args) < 2 or args[1] != "list"):
+            raise ReadOnlyViolation("git stash is only allowed in list form")
         proc = await asyncio.create_subprocess_exec(
             "git",
             "-C",
@@ -107,8 +121,18 @@ class GitService:
         args += ["--", path]
         return parse_blame(await self._run(*args))
 
+    async def stashes(self) -> list[StashEntry]:
+        output = await self._run("stash", "list", "-z", f"--format={STASH_FORMAT}")
+        return parse_stash_list(output)
+
+    async def stash_files(self, entry: StashEntry) -> list[FileChange]:
+        output = await self._run(
+            "diff", "--no-color", "-M", "-z", "--name-status", f"{entry.ref}^", entry.ref
+        )
+        return parse_name_status(output)
+
     async def fingerprint(self) -> tuple[str, str]:
-        """Cheap change detectors: (repo state: HEAD+refs, worktree state: status).
+        """Cheap change detectors: (repo state: HEAD+refs, worktree state: status+stashes).
 
         Used by auto-refresh to decide whether anything needs reloading.
         """
@@ -120,7 +144,8 @@ class GitService:
         except GitError:
             head = ""  # repo without commits yet
         status = await self._run("status", "--porcelain=v2", "-z", "--untracked-files=all")
-        return head + refs, status
+        stashes = await self._run("stash", "list", "--format=%H")
+        return head + refs, status + stashes
 
     async def file_history(self, path: str, *, limit: int = 500) -> list[Commit]:
         output = await self._run(
