@@ -89,12 +89,19 @@ class BranchTreePanel(Vertical):
 
         walk(self.query_one(Tree).root, ())
 
+    def _current_branch(self) -> str | None:
+        return next((r.name for r in self._refs if r.kind == "local" and r.is_head), None)
+
     def _rebuild(self, needle: str, keep_expanded: bool = False) -> None:
         tree = self.query_one(Tree)
         expanded = self._expanded_paths() if keep_expanded else None
         tree.clear()
         needle = needle.strip().lower()
-        tree.root.add_leaf("HEAD (Current Branch)", data="HEAD")
+        current = self._current_branch()
+        self.border_title = f"Branches · {current}" if current else "Branches · detached HEAD"
+        head_label = Text("HEAD → ")
+        head_label.append(current or "detached", style="bold #56b6c2")
+        tree.root.add_leaf(head_label, data="HEAD")
         sections = [("Local", "local"), ("Remote", "remote"), ("Tags", "tag")]
         for label, kind in sections:
             refs = [r for r in self._refs if r.kind == kind and needle in r.name.lower()]

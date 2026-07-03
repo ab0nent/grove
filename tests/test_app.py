@@ -31,7 +31,9 @@ async def test_log_view_populates(repo):
         # branch tree contains grouped local branches and tags
         tree = app.query_one(BranchTreePanel).query_one(Tree)
         labels = collect_labels(tree.root)
-        assert "HEAD (Current Branch)" in labels
+        assert "HEAD → main" in labels  # current branch surfaced on the HEAD leaf
+        panel = app.query_one(BranchTreePanel)
+        assert "Branches · main" in str(panel.border_title)
         assert "Local" in labels and "Remote" not in labels  # no remotes in fixture
         assert "feature" in labels  # grouping folder for feature/x
 
