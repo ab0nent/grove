@@ -10,6 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
 from grove.ai import AIError
+from grove.widgets.ai_progress import AIProgress
 from grove.widgets.footer import GroveFooter
 
 
@@ -50,6 +51,9 @@ class BranchNameModal(ModalScreen[str | None]):
         margin-top: 1;
         background: $boost;
     }
+    #branch-modal AIProgress {
+        margin-top: 1;
+    }
     """
 
     def __init__(self, summary: str, *, initial: str = "", title: str = "Branch") -> None:
@@ -65,6 +69,7 @@ class BranchNameModal(ModalScreen[str | None]):
                 value=self.initial, placeholder="Branch name",
                 tooltip="Branch name — enter confirms, esc cancels",
             )
+            yield AIProgress()
             yield GroveFooter()
 
     def on_mount(self) -> None:
@@ -97,12 +102,15 @@ class BranchNameModal(ModalScreen[str | None]):
 
     @work(exclusive=True, group="ai-branch")
     async def _suggest(self, intent: str) -> None:
-        self.notify("Suggesting a branch name…", timeout=2)
+        progress = self.query_one(AIProgress)
+        token = progress.start("[AI] Suggesting a branch name")
         try:
             name = await self.app.ai.suggest_branch_name(intent)
         except AIError as error:
             self.notify(str(error), severity="error", title="AI")
             return
+        finally:
+            progress.stop(token)
         if name:
             self.query_one(Input).value = name
 

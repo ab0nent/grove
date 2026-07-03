@@ -46,14 +46,18 @@ class ChangesView(Horizontal):
     @work(exclusive=True, group="ai-changes-summary")
     async def _summarize(self, changes) -> None:
         from grove.ai import AIError
+        from grove.widgets.ai_progress import AIProgress
 
-        self.notify("Summarizing changes…", timeout=2)
+        progress = self.query_one(AIProgress)  # the strip under the file list
+        token = progress.start("[AI] Summarizing changes")
         try:
             diff = await self.git.combined_working_diff(changes)
             summary = await self.app.ai.summarize_changes(diff)
         except (GitError, AIError) as error:
             self.notify(str(error), severity="error", title="AI")
             return
+        finally:
+            progress.stop(token)
         self.notify(summary, title="Working-tree summary", timeout=10)
 
     def __init__(self, git: GitService) -> None:

@@ -236,6 +236,11 @@ enabled *and* the health check passes — otherwise the keys below report that A
 - **Branch name** — in the New Branch / Rename modal, type a short description and press
   `ctrl+g` to turn it into a kebab-case branch name.
 
+While a request is in flight, a one-line progress strip — an `[AI]`-labelled
+indeterminate bar — appears near the affected control (under the Local Changes file
+list, at the bottom of the commit details pane, or inside the branch-name modal) and
+disappears when the response lands.
+
 Privacy: diffs are sent to the configured address. With the default local address they
 never leave your machine; pointing it at a remote host means your diffs are sent there.
 

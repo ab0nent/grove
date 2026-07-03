@@ -13,6 +13,7 @@ from textual.widgets import Static, Tree
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
+from grove.widgets.ai_progress import AIProgress
 from grove.widgets.diff_screen import CommitDiffScreen
 from grove.widgets.history_screen import FileHistoryScreen
 
@@ -85,6 +86,7 @@ class CommitDetailsPanel(Vertical):
         yield tree
         with VerticalScroll(id="commit-meta-scroll"):
             yield Static(id="commit-meta")
+        yield AIProgress()
 
     def on_mount(self) -> None:
         self.border_title = "Commit Details"
@@ -134,7 +136,8 @@ class CommitDetailsPanel(Vertical):
     async def _summarize(self, commit: Commit) -> None:
         from grove.ai import AIError
 
-        self.notify("Summarizing commit…", timeout=2)
+        progress = self.query_one(AIProgress)
+        token = progress.start("[AI] Summarizing commit")
         try:
             diff = await self.git.commit_diff(commit)
             subject = (await self.git.commit_message(commit.sha)).splitlines()[:1]
@@ -142,6 +145,8 @@ class CommitDetailsPanel(Vertical):
         except (GitError, AIError) as error:
             self.notify(str(error), severity="error", title="AI")
             return
+        finally:
+            progress.stop(token)
         self._summaries[commit.sha] = summary
         # re-render only if this commit is still the one on screen
         if self._meta_args and self._meta_args[0].sha == commit.sha:

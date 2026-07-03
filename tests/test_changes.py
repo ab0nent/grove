@@ -374,6 +374,37 @@ async def test_generate_button_hidden_without_ai(repo, monkeypatch, tmp_path):
         assert panel.query_one("#commit-generate", Button).display is False
 
 
+async def test_generate_shows_progress_strip_while_waiting(repo):
+    import asyncio
+
+    from grove.widgets.ai_progress import AIProgress
+
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 1)
+        strip = panel.query_one(AIProgress)
+        assert strip.display is False  # hidden until a request is in flight
+
+        app.ai_available = True
+        release = asyncio.Event()
+
+        async def slow_generate(diff: str) -> str:
+            await release.wait()
+            return "drafted subject"
+
+        app.ai.generate_commit_message = slow_generate
+        panel.query_one(CommitPanel).action_generate()
+        await pilot.pause(0.2)
+        assert strip.display is True  # animated bar shown while the model works
+
+        release.set()
+        await pilot.pause(0.3)
+        assert strip.display is False  # hidden again once the draft landed
+        assert panel.query_one(CommitPanel).message == "drafted subject"
+
+
 async def test_ai_footer_keys_hidden_without_ai(repo, monkeypatch, tmp_path):
     from textual.widgets._footer import FooterKey
 

@@ -16,6 +16,7 @@ from textual.widgets import DataTable, Static
 
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
+from grove.widgets.ai_progress import AIProgress
 from grove.widgets.commit_panel import CommitPanel
 
 STATUS_STYLES = {
@@ -116,6 +117,8 @@ class ChangesListPanel(Vertical):
         panel = CommitPanel()
         panel.display = False
         yield panel
+        # shared by the commit-message draft and the working-tree summary
+        yield AIProgress()
 
     def on_mount(self) -> None:
         self.border_title = "Changes"
@@ -361,13 +364,16 @@ class ChangesListPanel(Vertical):
     async def _generate_message(self, changes: list[WorkingChange]) -> None:
         from grove.ai import AIError
 
-        self.notify("Generating commit message…", timeout=2)
+        progress = self.query_one(AIProgress)
+        token = progress.start("[AI] Generating commit message")
         try:
             diff = await self.git.combined_working_diff(changes)
             message = await self.app.ai.generate_commit_message(diff)
         except (GitError, AIError) as error:
             self.notify(str(error), severity="error", title="AI")
             return
+        finally:
+            progress.stop(token)
         # drafted only: the user still edits and explicitly commits it
         self.query_one(CommitPanel).set_message(message)
 
