@@ -6,8 +6,9 @@ import asyncio
 from pathlib import Path
 
 from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
-from grove.git.models import Commit, FileChange, Ref
+from grove.git.models import Commit, FileChange, Ref, WorkingChange
 from grove.git.refs import REFS_FORMAT, parse_refs
+from grove.git.status import parse_status
 
 
 class GitError(Exception):
@@ -22,7 +23,7 @@ class GitService:
     def __init__(self, repo_path: str | Path) -> None:
         self.repo_path = Path(repo_path)
 
-    async def _run(self, *args: str) -> str:
+    async def _run(self, *args: str, ok_returncodes: tuple[int, ...] = (0,)) -> str:
         proc = await asyncio.create_subprocess_exec(
             "git",
             "-C",
@@ -32,7 +33,7 @@ class GitService:
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await proc.communicate()
-        if proc.returncode != 0:
+        if proc.returncode not in ok_returncodes:
             raise GitError(args, proc.returncode or -1, stderr.decode(errors="replace"))
         return stdout.decode(errors="replace")
 
@@ -59,6 +60,21 @@ class GitService:
             args += [f"--author={author}", "--regexp-ignore-case"]
         output = await self._run(*args, ref, "--")
         return parse_log(output)
+
+    async def status(self) -> list[WorkingChange]:
+        output = await self._run("status", "--porcelain=v2", "-z", "--untracked-files=all")
+        return parse_status(output)
+
+    async def diff_file(self, change: WorkingChange) -> str:
+        """Unified diff of one working-tree file vs HEAD (JetBrains Local Changes semantics)."""
+        if change.status == "?":
+            # --no-index exits 1 when the files differ, which is the expected case
+            return await self._run(
+                "diff", "--no-color", "--no-index", "--", "/dev/null", change.path,
+                ok_returncodes=(0, 1),
+            )
+        paths = [p for p in (change.old_path, change.path) if p]
+        return await self._run("diff", "--no-color", "-M", "HEAD", "--", *paths)
 
     async def branches_containing(self, sha: str) -> list[str]:
         output = await self._run(

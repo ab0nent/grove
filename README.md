@@ -12,8 +12,9 @@ infinite scroll, and a commit details pane with a JetBrains-style collapsed file
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
-Keys: arrows to navigate, `/` search, `q` quit, `r` refresh. Selecting a branch filters
-the log; selecting a commit shows its changed files and metadata.
+Keys: `1`/`2` switch tabs (Local Changes / Log), arrows to navigate, `/` search,
+`q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
+its changed files and metadata; selecting a changed file shows its diff vs HEAD.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), or `author:name`. Enter applies the filter, Escape clears it.
@@ -33,5 +34,6 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 
 - M1 (done): read-only Log view — branch tree, commit graph, commit details
 - M2 (done): search/filter by text, hash, author; "in N branches"
-- M3: Local Changes tab — status list + diff viewer
+- M3 (done): Local Changes tab — status list + unified diff viewer
 - M4: actions — checkout, stage/unstage, stash, hunk rollback
+- Later: side-by-side diff toggle, syntax highlighting in diffs, CI status column

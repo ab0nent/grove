@@ -7,9 +7,10 @@ import sys
 from pathlib import Path
 
 from textual.app import App, ComposeResult
-from textual.widgets import Footer, Static, TabbedContent, TabPane
+from textual.widgets import Footer, TabbedContent, TabPane
 
 from grove.git.service import GitService
+from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 
 
@@ -54,15 +55,32 @@ class GroveApp(App):
     Tree {
         scrollbar-size-vertical: 1;
     }
-    .placeholder {
-        width: 100%;
+    ChangesListPanel {
+        width: 32%;
+        min-width: 28;
+        border: round $primary 60%;
+        border-title-color: $text;
+    }
+    ChangesListPanel DataTable {
         height: 100%;
-        content-align: center middle;
-        color: $text-muted;
+        scrollbar-size-vertical: 1;
+    }
+    DiffPanel {
+        width: 68%;
+        border: round $primary 60%;
+        border-title-color: $text;
+    }
+    DiffPanel RichLog {
+        height: 100%;
+        scrollbar-size-vertical: 1;
+        scrollbar-size-horizontal: 1;
+        background: $surface;
     }
     """
 
     BINDINGS = [
+        ("1", "show_tab('tab-local-changes')", "Changes"),
+        ("2", "show_tab('tab-log')", "Log"),
         ("q", "quit", "Quit"),
         ("r", "refresh", "Refresh"),
     ]
@@ -76,10 +94,24 @@ class GroveApp(App):
     def compose(self) -> ComposeResult:
         with TabbedContent(initial="tab-log"):
             with TabPane("Local Changes", id="tab-local-changes"):
-                yield Static("Local Changes — coming soon", classes="placeholder")
+                yield ChangesView(self.git)
             with TabPane("Log", id="tab-log"):
                 yield LogView(self.git)
         yield Footer()
+
+    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        if event.pane.id == "tab-local-changes":
+            self.query_one(ChangesView).refresh_status()
+
+    def action_show_tab(self, pane_id: str) -> None:
+        from textual.widgets import DataTable
+
+        tabs = self.query_one(TabbedContent)
+        tabs.active = pane_id
+        # Move focus into the new pane immediately: if the old pane's (now hidden)
+        # widget kept focus, Textual's focus reset would flip the active tab back.
+        table = tabs.get_pane(pane_id).query(DataTable).first()
+        table.focus()
 
     def action_refresh(self) -> None:
         from grove.widgets.branch_tree import BranchTreePanel
@@ -88,6 +120,7 @@ class GroveApp(App):
         self.query_one(BranchTreePanel).load_refs()
         graph = self.query_one(CommitGraphPanel)
         graph.set_ref(graph._ref)
+        self.query_one(ChangesView).refresh_status()
 
 
 def main() -> None:

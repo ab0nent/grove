@@ -1,0 +1,31 @@
+"""Local Changes tab: uncommitted files | unified diff."""
+
+from __future__ import annotations
+
+from textual.app import ComposeResult
+from textual.containers import Horizontal
+
+from grove.git.service import GitService
+from grove.widgets.changes_list import ChangesListPanel
+from grove.widgets.diff_view import DiffPanel
+
+
+class ChangesView(Horizontal):
+    def __init__(self, git: GitService) -> None:
+        super().__init__()
+        self.git = git
+
+    def compose(self) -> ComposeResult:
+        yield ChangesListPanel(self.git)
+        yield DiffPanel(self.git)
+
+    def refresh_status(self) -> None:
+        self.query_one(ChangesListPanel).refresh_status()
+
+    def on_changes_list_panel_file_selected(self, message: ChangesListPanel.FileSelected) -> None:
+        message.stop()
+        self.query_one(DiffPanel).show_change(message.change)
+
+    def on_changes_list_panel_emptied(self, message: ChangesListPanel.Emptied) -> None:
+        message.stop()
+        self.query_one(DiffPanel).show_empty()

@@ -41,3 +41,13 @@ class FileChange:
     """Single-letter git status: A, M, D, R, C, T."""
     path: str
     old_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkingChange:
+    """An uncommitted change in the working tree (staged or not), relative to HEAD."""
+
+    status: str
+    """M, A, D, R, U (unmerged) or ? (untracked)."""
+    path: str
+    old_path: str | None = None
