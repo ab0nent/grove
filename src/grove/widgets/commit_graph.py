@@ -18,6 +18,8 @@ from grove.git.service import GitError, GitService
 
 CHUNK_SIZE = 300
 LOAD_MORE_THRESHOLD = 40
+SEARCH_DEBOUNCE = 0.4
+"""Each keystroke restarts this timer; the filter runs a git log, so don't fire per key."""
 GRAPH_MAX_COLUMNS = 24
 """Rendered cap for the lane graph; merge-heavy repos can exceed 50 lanes,
 which would crush the subject column. Clipped lanes are marked with »."""
@@ -123,11 +125,12 @@ class CommitGraphPanel(Vertical):
         self._focus_on_load = True
         self._restore_sha: str | None = None
         self._resize_timer = None
+        self._search_timer = None
         self._rendered_width = 0
 
     def compose(self) -> ComposeResult:
         yield Input(
-            placeholder="Text, hash, author:name, or code:string — Enter to filter",
+            placeholder="Text, hash, author:name, or code:string — filters as you type",
             id="log-search",
         )
         yield DataTable(cursor_type="row", zebra_stripes=False)
@@ -293,10 +296,30 @@ class CommitGraphPanel(Vertical):
             self.app.copy_to_clipboard(commit.subject)
             self.notify("Copied subject", timeout=2)
 
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        if self._search_timer is not None:
+            self._search_timer.stop()
+        self._search_timer = self.set_timer(SEARCH_DEBOUNCE, self._apply_search)
+
+    def _apply_search(self) -> None:
+        self._search_timer = None
+        new_filter = LogFilter.parse(self.query_one("#log-search", Input).value)
+        if new_filter == self._filter:
+            return
+        self._filter = new_filter
+        self._focus_on_load = False  # user is still typing; don't steal focus from the input
+        self._reload()
+
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
-        self._filter = LogFilter.parse(event.value)
-        self._reload()
+        if self._search_timer is not None:
+            self._search_timer.stop()
+            self._search_timer = None
+        new_filter = LogFilter.parse(event.value)
+        if new_filter != self._filter:
+            self._filter = new_filter
+            self._reload()
         self.query_one(DataTable).focus()
 
     def on_key(self, event) -> None:

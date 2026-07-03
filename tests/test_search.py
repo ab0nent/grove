@@ -63,6 +63,30 @@ async def test_search_filters_table_and_escape_resets(repo):
         assert search.value == ""
 
 
+async def test_search_debounce_filters_without_enter(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        panel = app.query_one(CommitGraphPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 4:
+                break
+            await pilot.pause(0.05)
+
+        search = panel.query_one("#log-search", Input)
+        search.focus()
+        await pilot.pause()
+        search.value = "add b"
+        # no Enter: the debounce timer should apply the filter on its own
+        for _ in range(50):
+            if table.row_count == 1:
+                break
+            await pilot.pause(0.05)
+        assert table.row_count == 1
+        assert "(filtered)" in str(panel.border_title)
+        assert search.has_focus  # applying mid-typing must not steal focus
+
+
 async def test_details_show_containing_branches(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:

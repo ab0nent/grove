@@ -39,7 +39,8 @@ interaction.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), `author:name`, or `code:string` — pickaxe search (`git log -S`) for the
-commits that introduced or removed a string. Enter applies the filter, Escape
+commits that introduced or removed a string. The filter applies as you type
+(debounced); Enter applies it immediately and moves focus to the results, Escape
 clears it.
 
 Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
