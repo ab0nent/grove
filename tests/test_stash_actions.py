@@ -6,6 +6,7 @@ from textual.widgets import DataTable
 from grove.app import GroveApp
 from grove.git.service import GitError, GitService, ReadOnlyViolation
 from grove.widgets.changes_list import ChangesListPanel
+from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.stash_modal import StashModal
 
 
@@ -67,6 +68,20 @@ async def test_stash_restore_refuses_to_clobber(repo):
     with pytest.raises(GitError, match="uncommitted"):
         await service.stash_restore_files(stashes[0], ["a.txt"])
     assert (repo / "a.txt").read_text() == "local edit\n"
+
+
+async def test_stash_drop_deletes_only_the_given_entry(repo):
+    service = GitService(repo)
+    (repo / "a.txt").write_text("first stash\n")
+    await service.stash_push(message="older")
+    (repo / "a.txt").write_text("second stash\n")
+    await service.stash_push(message="newer")
+    stashes = await service.stashes()
+    assert len(stashes) == 2
+    await service.stash_drop(stashes[1])  # drop the older one
+    remaining = await service.stashes()
+    assert len(remaining) == 1
+    assert "newer" in remaining[0].message
 
 
 async def test_readonly_guard_still_blocks_stash_mutations_via_run(repo):
@@ -220,3 +235,31 @@ async def test_stash_selected_then_unstash_end_to_end(repo):
             await pilot.pause(0.05)
         assert {c.path for c in await service.status()} == {"a.txt", "new.txt"}
         assert len(await service.stashes()) == 1  # apply keeps the stash
+
+
+async def test_stash_delete_confirms_and_cancels(repo):
+    """`x` opens a confirmation modal: escape keeps the stash, enter drops it."""
+    make_dirty(repo)
+    service = GitService(repo)
+    await service.stash_push(message="doomed")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("3")
+        stash_table = app.query_one("#stash-list", DataTable)
+        assert await _wait_for(pilot, lambda: stash_table.row_count == 1)
+
+        # cancel: the stash survives
+        await pilot.press("x")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("escape")
+        await pilot.pause(0.3)
+        assert not isinstance(app.screen, ConfirmModal)
+        assert len(await service.stashes()) == 1
+
+        # confirm: the stash is deleted and the list empties
+        await pilot.press("x")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: stash_table.row_count == 0)
+        assert await service.stashes() == []

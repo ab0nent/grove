@@ -7,9 +7,10 @@ otherwise touches your repository, index, or working tree. The git layer enforce
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
-`stash_restore_files`) that runs plain git with no force flags, so git itself refuses
-to clobber conflicting uncommitted changes (selective unstash adds its own guard,
-since `git restore` would overwrite silently).
+`stash_restore_files`, `stash_drop`) that runs plain git with no force flags, so git
+itself refuses to clobber conflicting uncommitted changes (selective unstash adds its
+own guard, since `git restore` would overwrite silently; stash deletion — the one
+operation git can't refuse — requires confirmation in the UI).
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -47,7 +48,8 @@ if uncommitted changes conflict; remote branches and tags are not checkout-able)
 Stash: in Local Changes, `space` marks/unmarks files and `t` stashes the marked files
 (or everything if none are marked) after prompting for an optional message —
 untracked files are included. In the Stash tab, `u` on the stash list applies the
-stash (keeping it) and `p` pops it (apply + drop); `space` marks files in the
+stash (keeping it), `p` pops it (apply + drop), and `x` deletes it after a
+confirmation prompt (the stashed changes are discarded); `space` marks files in the
 files pane (jumping focus there if needed) and `u` then restores just the marked
 files from the stash into the working tree (the stash entry is untouched, and
 files with uncommitted local changes are refused rather than overwritten).
@@ -86,7 +88,8 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
   capped graph width for very wide histories
 
 - Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`t` to stash
-  selected files, `u`/`p` to apply/pop, per-file restore from a stash)
+  selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
+  delete a stash with confirmation)
 
 Apart from branch checkout and the stash lifecycle, Grove stays a read-only viewer
 by design — no staging, committing, or other mutating actions will be added.

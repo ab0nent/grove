@@ -2,7 +2,8 @@
 
 Grove is a read-only git viewer with a small set of sanctioned mutations:
 switching branches (``switch_branch``) and the stash lifecycle
-(``stash_push``, ``stash_apply``, ``stash_restore_files``). Every other git
+(``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``).
+Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
 mutations must not be added to the allowlist; give them their own explicit,
@@ -145,6 +146,15 @@ class GitService:
                     )
                 except GitError:
                     raise error from None
+
+    async def stash_drop(self, entry: StashEntry) -> None:
+        """Delete a stash entry — a sanctioned mutation (see module docstring).
+
+        Unlike the other stash mutations, git has nothing to refuse here: the
+        stashed changes are discarded outright. The UI must therefore confirm
+        with the user before calling this.
+        """
+        await self._exec("stash", "drop", entry.ref)
 
     async def log(
         self,

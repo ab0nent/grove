@@ -1,7 +1,8 @@
 """Stash tab: list of stashes | files of the selected stash.
 
 Unstash lives here: `u` applies the whole stash (or, with the files table
-focused, restores just the selected files into the working tree), `p` pops.
+focused, restores just the selected files into the working tree), `p` pops,
+`x` deletes the stash after a confirmation modal.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from textual.widgets import DataTable, Static
 from grove.git.models import FileChange, StashEntry
 from grove.git.service import GitError, GitService
 from grove.widgets.compare_screen import RangeDiffScreen, render_file
+from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.files_table import FilesTable
 
 
@@ -22,6 +24,7 @@ class StashView(Horizontal):
     BINDINGS = [
         ("u", "unstash", "Unstash"),
         ("p", "pop", "Pop"),
+        ("x", "drop", "Delete"),
         ("space", "toggle_select", "Select"),
         ("d", "open_diff", "Diff"),
         ("y", "copy_selection", "Copy path/hash"),
@@ -196,6 +199,24 @@ class StashView(Horizontal):
         if self._current is not None:
             self._apply(self._current, drop=True)
 
+    def action_drop(self) -> None:
+        if self._current is None:
+            return
+        entry = self._current
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._drop(entry)
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Delete {entry.ref}?\n{entry.message}\n\n"
+                "The stashed changes will be discarded.",
+                title="Delete stash",
+            ),
+            on_result,
+        )
+
     @work(exclusive=True, group="stash-mutate")
     async def _apply(self, entry: StashEntry, drop: bool) -> None:
         try:
@@ -204,6 +225,16 @@ class StashView(Horizontal):
             self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
             return
         self.notify(f"{'Popped' if drop else 'Applied'} {entry.ref}", timeout=3)
+        self._refresh_after_mutation()
+
+    @work(exclusive=True, group="stash-mutate")
+    async def _drop(self, entry: StashEntry) -> None:
+        try:
+            await self.git.stash_drop(entry)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
+            return
+        self.notify(f"Deleted {entry.ref}", timeout=3)
         self._refresh_after_mutation()
 
     @work(exclusive=True, group="stash-mutate")
