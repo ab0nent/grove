@@ -11,9 +11,10 @@ from pathlib import PurePosixPath
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import DataTable, RichLog, Static
+from textual.widgets import DataTable, Footer, RichLog, Static
 
 from grove.git.diff import parse_diff
 from grove.git.models import Commit, FileChange
@@ -38,10 +39,10 @@ def render_file(change: FileChange) -> Text:
 
 class CompareScreen(ModalScreen[None]):
     BINDINGS = [
-        ("escape", "dismiss", "Close"),
-        ("q", "dismiss", "Close"),
-        ("f", "toggle_files_scope", "Commit/all files"),
-        ("y", "copy_sha", "Copy hash"),
+        Binding("f", "toggle_files_scope", "Commit/all files"),
+        Binding("y", "copy_sha", "Copy hash"),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close", show=False),
     ]
 
     DEFAULT_CSS = """
@@ -109,6 +110,7 @@ class CompareScreen(ModalScreen[None]):
                 with Vertical(id="files-side"):
                     yield Static(id="files-header")
                     yield DataTable(cursor_type="row", show_header=False, id="compare-files")
+            yield Footer()
 
     def on_mount(self) -> None:
         container = self.query_one("#compare-modal", Vertical)
@@ -224,9 +226,9 @@ class CompareScreen(ModalScreen[None]):
 
 class RangeDiffScreen(ModalScreen[None]):
     BINDINGS = [
-        ("escape", "dismiss", "Close"),
-        ("q", "dismiss", "Close"),
-        ("s", "toggle_layout", "Split/unified"),
+        Binding("s", "toggle_layout", "Split/unified"),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close", show=False),
     ]
 
     DEFAULT_CSS = """
@@ -271,6 +273,7 @@ class RangeDiffScreen(ModalScreen[None]):
         with Vertical(id="range-diff-modal"):
             yield Static(MODAL_CLOSE, classes="modal-close")
             yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
+            yield Footer()
 
     def on_mount(self) -> None:
         container = self.query_one("#range-diff-modal", Vertical)

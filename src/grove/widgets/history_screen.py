@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from textual import work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import DataTable, Static
+from textual.widgets import DataTable, Footer, Static
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
@@ -15,9 +16,9 @@ from grove.widgets.diff_screen import CommitDiffScreen
 
 class FileHistoryScreen(ModalScreen[None]):
     BINDINGS = [
-        ("escape", "dismiss", "Close"),
-        ("q", "dismiss", "Close"),
-        ("y", "copy_sha", "Copy hash"),
+        Binding("y", "copy_sha", "Copy hash"),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close", show=False),
     ]
 
     DEFAULT_CSS = """
@@ -58,6 +59,7 @@ class FileHistoryScreen(ModalScreen[None]):
         with Vertical(id="history-modal"):
             yield Static("[@click=screen.dismiss]✕ close[/]", classes="modal-close")
             yield DataTable(cursor_type="row")
+            yield Footer()
 
     def on_mount(self) -> None:
         container = self.query_one("#history-modal", Vertical)
