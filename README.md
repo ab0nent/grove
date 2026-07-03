@@ -2,15 +2,23 @@
 
 A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
 
-**Grove is read-only, with two exceptions: branch checkout and the stash.** It never
+**Grove is read-only, with sanctioned exceptions in three areas: branch checkout, the
+stash, and per-file housekeeping of local changes (add to VCS / untrack / delete
+untracked / rollback).** It never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `stash_push`, `stash_apply`,
-`stash_restore_files`, `stash_drop`) that runs plain git with no force flags, so git
-itself refuses to clobber conflicting uncommitted changes (selective unstash adds its
-own guard, since `git restore` would overwrite silently; stash deletion — the one
-operation git can't refuse — requires confirmation in the UI).
+`stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `delete_files`,
+`rollback_files`) that runs plain git with no force
+flags, so git
+itself refuses to clobber conflicting uncommitted changes; every method is also
+restricted to the file statuses it applies to (add-to-VCS, for example, refuses paths
+git already tracks, so it can never stage edits to known files; deletion refuses
+tracked paths). The destructive operations git has nothing to refuse for — stash
+deletion, deleting untracked files, and rolling back changes — require confirmation
+in the UI (selective unstash adds its
+own guard, since `git restore` would overwrite silently).
 
 Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Remote / Tags,
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
@@ -29,7 +37,9 @@ Log / Stash — shown on the right side of the footer, next to the command palet
 arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
 `a` toggle blame annotations (per-line date,
-author, and commit — JetBrains "Annotate"), `q` quit, `r` refresh. Selecting a branch filters the log; selecting a commit shows
+author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
+footer with the tab keys; there is no manual refresh key — refresh is automatic, see
+below). Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; double-click (or `d`) on a file in any files pane
 (Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
 it with `Esc`, `q`, or the `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
@@ -47,6 +57,17 @@ clears it.
 
 Press `o` on a local branch in the tree to check it out (`git switch` — fails safely
 if uncommitted changes conflict; remote branches and tags are not checkout-able).
+
+In Local Changes, per-file housekeeping actions work on the `space`-marked files if
+any are marked, otherwise the file under the cursor — and each action only touches
+files with the status it applies to: `t` adds untracked files to version control
+(`git add`, JetBrains "Add to VCS"); `u` untracks newly-added files again
+(`git restore --staged` — the file stays on disk and goes back to untracked);
+`x` deletes untracked files from disk after a confirmation prompt; `z` rolls back
+uncommitted changes to tracked files (`git restore` to HEAD, JetBrains "Rollback")
+after a confirmation prompt — a rename is fully reverted (original restored, renamed
+copy removed). Tracked content is never deleted, and files git already tracks can't
+be re-added.
 
 Stash: in Local Changes, `space` marks/unmarks files and `s` stashes the marked files
 (or everything if none are marked) after prompting for an optional message —
@@ -92,9 +113,11 @@ algorithm, no Textual imports); `src/grove/widgets/` and `src/grove/views/` are 
 
 - Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`s` to stash
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
-  delete a stash with confirmation)
+  delete a stash with confirmation), per-file local-changes housekeeping (`t` add
+  to VCS, `u` untrack, `x` delete untracked, `z` rollback)
 
-Apart from branch checkout and the stash lifecycle, Grove stays a read-only viewer
-by design — no staging, committing, or other mutating actions will be added.
+Apart from branch checkout, the stash lifecycle, and per-file local-changes
+housekeeping, Grove stays a read-only viewer
+by design — no general staging, committing, or other mutating actions will be added.
 Possible future polish: CI status column, checkout of remote branches (creating a
 local tracking branch).

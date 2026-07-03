@@ -143,6 +143,78 @@ async def test_changes_tab_end_to_end(repo):
         assert diff_panel.current_diff.stats == (2, 0)
 
 
+async def test_track_untrack_delete_cycle(repo):
+    (repo / "brand-new.txt").write_text("hello\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        await pilot.pause(0.5)
+        panel = app.query_one(ChangesListPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 1:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("?", "brand-new.txt")]
+
+        await pilot.press("t")  # add to VCS
+        for _ in range(50):
+            if panel._changes and panel._changes[0].status == "A":
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("A", "brand-new.txt")]
+
+        # 't' with no untracked file under the cursor is a no-op
+        await pilot.press("t")
+        await pilot.pause(0.3)
+        assert [(c.status, c.path) for c in panel._changes] == [("A", "brand-new.txt")]
+
+        await pilot.press("u")  # untrack: back to '?'
+        for _ in range(50):
+            if panel._changes and panel._changes[0].status == "?":
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("?", "brand-new.txt")]
+        assert (repo / "brand-new.txt").read_text() == "hello\n"
+
+        await pilot.press("x")  # delete from disk, behind a confirmation modal
+        await pilot.pause(0.3)
+        await pilot.press("enter")
+        for _ in range(50):
+            if not panel._changes:
+                break
+            await pilot.pause(0.05)
+        assert panel._changes == []
+        assert not (repo / "brand-new.txt").exists()
+
+
+async def test_rollback_key_discards_changes(repo):
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        await pilot.pause(0.5)
+        panel = app.query_one(ChangesListPanel)
+        table = panel.query_one(DataTable)
+        for _ in range(50):
+            if table.row_count == 1:
+                break
+            await pilot.pause(0.05)
+        assert [(c.status, c.path) for c in panel._changes] == [("M", "a.txt")]
+
+        await pilot.press("z")  # rollback, behind a confirmation modal
+        await pilot.pause(0.3)
+        await pilot.press("enter")
+        for _ in range(50):
+            if not panel._changes:
+                break
+            await pilot.pause(0.05)
+        assert panel._changes == []
+        assert (repo / "a.txt").read_text() == "one\nmore\n"
+
+
 async def test_changes_tab_clean_repo_shows_empty_state(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:

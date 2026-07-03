@@ -3,6 +3,7 @@
 import pytest
 
 from grove.git.service import GitError, GitService, ReadOnlyViolation
+from tests.conftest import git
 
 
 async def test_log_returns_topo_ordered_commits(repo):
@@ -62,6 +63,87 @@ async def test_readonly_guard_blocks_mutating_commands(repo):
         with pytest.raises(ReadOnlyViolation):
             await service._run(*args)
     assert await service.branches_containing("HEAD")  # --contains form still works
+
+
+async def test_track_files_adds_untracked(repo):
+    (repo / "new.txt").write_text("hello\n")
+    service = GitService(repo)
+    await service.track_files(["new.txt"])
+    changes = await service.status()
+    assert [(c.status, c.path) for c in changes] == [("A", "new.txt")]
+
+
+async def test_track_files_refuses_already_tracked_paths(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "new.txt").write_text("hello\n")
+    with pytest.raises(GitError, match="already-tracked"):
+        await GitService(repo).track_files(["a.txt", "new.txt"])
+    # nothing was staged, not even the untracked file alongside the refused one
+    changes = await GitService(repo).status()
+    assert [(c.status, c.path) for c in changes] == [("M", "a.txt"), ("?", "new.txt")]
+
+
+async def test_untrack_files_reverts_an_add(repo):
+    (repo / "new.txt").write_text("hello\n")
+    service = GitService(repo)
+    await service.track_files(["new.txt"])
+    await service.untrack_files(["new.txt"])
+    changes = await service.status()
+    assert [(c.status, c.path) for c in changes] == [("?", "new.txt")]
+    assert (repo / "new.txt").read_text() == "hello\n"  # file untouched on disk
+
+
+async def test_untrack_files_refuses_paths_not_newly_added(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "new.txt").write_text("hello\n")
+    with pytest.raises(GitError, match="not newly added"):
+        await GitService(repo).untrack_files(["a.txt", "new.txt"])
+
+
+async def test_delete_files_removes_untracked(repo):
+    (repo / "junk.txt").write_text("x\n")
+    service = GitService(repo)
+    await service.delete_files(["junk.txt"])
+    assert not (repo / "junk.txt").exists()
+    assert await service.status() == []
+
+
+async def test_delete_files_refuses_tracked_paths(repo):
+    (repo / "a.txt").write_text("edited\n")
+    with pytest.raises(GitError, match="refusing to delete"):
+        await GitService(repo).delete_files(["a.txt"])
+    assert (repo / "a.txt").read_text() == "edited\n"
+
+
+async def test_rollback_files_restores_modified_and_deleted(repo):
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "b.txt").unlink()
+    service = GitService(repo)
+    await service.rollback_files(["a.txt", "b.txt"])
+    assert await service.status() == []
+    assert (repo / "a.txt").read_text() == "one\nmore\n"
+    assert (repo / "b.txt").read_text() == "two\n"
+
+
+async def test_rollback_files_reverts_a_rename(repo):
+    git(repo, "mv", "b.txt", "c.txt")
+    service = GitService(repo)
+    changes = await service.status()
+    assert [(c.status, c.path, c.old_path) for c in changes] == [("R", "c.txt", "b.txt")]
+    await service.rollback_files(["c.txt"])
+    assert await service.status() == []
+    assert (repo / "b.txt").read_text() == "two\n"
+    assert not (repo / "c.txt").exists()
+
+
+async def test_rollback_files_refuses_untracked_and_added(repo):
+    (repo / "new.txt").write_text("x\n")
+    service = GitService(repo)
+    with pytest.raises(GitError, match="refusing to roll back"):
+        await service.rollback_files(["new.txt"])
+    await service.track_files(["new.txt"])
+    with pytest.raises(GitError, match="refusing to roll back"):
+        await service.rollback_files(["new.txt"])
 
 
 async def test_switch_branch_moves_head(repo):

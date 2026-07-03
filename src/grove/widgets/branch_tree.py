@@ -161,7 +161,7 @@ class BranchTreePanel(Vertical):
             self.notify(error.stderr.strip() or str(error), severity="error", title="checkout")
             return
         self.notify(f"Checked out {branch}", timeout=3)
-        self.app.action_refresh()  # HEAD moved: reload branches, log, and local changes now
+        self.app.refresh_all()  # HEAD moved: reload branches, log, and local changes now
 
     def action_compare(self) -> None:
         from grove.widgets.compare_screen import CompareScreen

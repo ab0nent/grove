@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from pathlib import PurePosixPath
 
 from rich.text import Text
@@ -40,6 +41,10 @@ class ChangesListPanel(Vertical):
     BINDINGS = [
         ("space", "toggle_select", "Select"),
         ("s", "stash", "Stash"),
+        ("t", "track", "Add to VCS"),
+        ("u", "untrack", "Untrack"),
+        ("x", "delete", "Delete"),
+        ("z", "rollback", "Rollback"),
         ("h", "file_history", "History"),
     ]
 
@@ -127,6 +132,104 @@ class ChangesListPanel(Vertical):
         )
         if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
             table.move_cursor(row=table.cursor_row + 1, animate=False)
+
+    def _targets(self, statuses: set[str]) -> list[str]:
+        """Marked files with an eligible status, else the cursor file if eligible."""
+        eligible = {c.path for c in self._changes if c.status in statuses}
+        targets = sorted(self._selected & eligible)
+        if not targets:
+            change = self._selected_change()
+            if change is not None and change.status in statuses:
+                targets = [change.path]
+        return targets
+
+    def action_track(self) -> None:
+        targets = self._targets({"?"})
+        if not targets:
+            self.notify("No untracked files to add", timeout=2)
+            return
+        count = len(targets)
+        self._mutate(
+            lambda: self.git.track_files(targets),
+            f"Added {count} file{'s' if count != 1 else ''} to VCS",
+            "git add",
+        )
+
+    def action_untrack(self) -> None:
+        targets = self._targets({"A"})
+        if not targets:
+            self.notify("No added files to untrack", timeout=2)
+            return
+        count = len(targets)
+        self._mutate(
+            lambda: self.git.untrack_files(targets),
+            f"Untracked {count} file{'s' if count != 1 else ''}",
+            "git restore",
+        )
+
+    def action_delete(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        targets = self._targets({"?"})
+        if not targets:
+            self.notify("No untracked files to delete", timeout=2)
+            return
+        count = len(targets)
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.delete_files(targets),
+                    f"Deleted {count} file{'s' if count != 1 else ''}",
+                    "delete",
+                )
+
+        listing = "\n".join(targets[:8]) + ("\n…" if count > 8 else "")
+        self.app.push_screen(
+            ConfirmModal(
+                f"Delete {count} untracked file{'s' if count != 1 else ''} from disk?"
+                f"\n\n{listing}",
+                title="Delete files",
+            ),
+            on_result,
+        )
+
+    def action_rollback(self) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        targets = self._targets({"M", "D", "T", "R"})
+        if not targets:
+            self.notify("No changes to roll back", timeout=2)
+            return
+        count = len(targets)
+
+        def on_result(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.rollback_files(targets),
+                    f"Rolled back {count} file{'s' if count != 1 else ''}",
+                    "git restore",
+                )
+
+        listing = "\n".join(targets[:8]) + ("\n…" if count > 8 else "")
+        self.app.push_screen(
+            ConfirmModal(
+                f"Roll back {count} file{'s' if count != 1 else ''} to HEAD?"
+                f"\n\n{listing}\n\nUncommitted changes will be discarded.",
+                title="Rollback",
+            ),
+            on_result,
+        )
+
+    @work(exclusive=True, group="file-mutate")
+    async def _mutate(self, action: Callable[[], Awaitable[None]], done: str, title: str) -> None:
+        try:
+            await action()
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title=title)
+            return
+        self.notify(done, timeout=3)
+        self.refresh_status()
 
     def action_stash(self) -> None:
         from grove.widgets.stash_modal import StashModal

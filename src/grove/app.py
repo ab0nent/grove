@@ -106,7 +106,6 @@ class GroveApp(App):
         ("2", "show_tab('tab-log')", "Log"),
         ("3", "show_tab('tab-stash')", "Stash"),
         ("q", "quit", "Quit"),
-        ("r", "refresh", "Refresh"),
     ]
 
     def __init__(self, repo_path: Path) -> None:
@@ -176,7 +175,9 @@ class GroveApp(App):
         table = tabs.get_pane(pane_id).query(DataTable).first()
         table.focus()
 
-    def action_refresh(self) -> None:
+    def refresh_all(self) -> None:
+        """Reload every pane at once (used after branch checkout; the regular
+        auto-refresh poll handles everything else)."""
         from grove.widgets.branch_tree import BranchTreePanel
         from grove.widgets.commit_graph import CommitGraphPanel
 

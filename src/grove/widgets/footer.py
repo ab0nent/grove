@@ -1,5 +1,5 @@
-"""App footer: standard Textual Footer, but the tab-switch keys are pushed to
-the right edge, sitting just before the command-palette key."""
+"""App footer: standard Textual Footer, but the tab-switch keys and the quit
+key are pushed to the right edge, sitting just before the command-palette key."""
 
 from __future__ import annotations
 
@@ -18,16 +18,17 @@ class GroveFooter(Footer):
 
     def compose(self) -> ComposeResult:
         widgets = list(super().compose())
-        tab_keys = [
+        right_keys = [
             widget
             for widget in widgets
-            if isinstance(widget, FooterKey) and widget.action.startswith("show_tab")
+            if isinstance(widget, FooterKey)
+            and (widget.action.startswith("show_tab") or widget.action == "quit")
         ]
         for widget in widgets:
-            if widget not in tab_keys:
+            if widget not in right_keys:
                 yield widget
-        if tab_keys:
-            # 1fr spacer pushes the tab keys right; the palette key itself is
+        if right_keys:
+            # 1fr spacer pushes these keys right; the palette key itself is
             # docked right by Footer's own CSS, so it stays at the very edge.
             yield Static(classes="footer-spacer")
-            yield from tab_keys
+            yield from right_keys

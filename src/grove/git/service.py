@@ -1,8 +1,10 @@
 """Async wrapper around the git CLI.
 
 Grove is a read-only git viewer with a small set of sanctioned mutations:
-switching branches (``switch_branch``) and the stash lifecycle
-(``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``).
+switching branches (``switch_branch``), the stash lifecycle
+(``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
+and per-file housekeeping of local changes (``track_files``, ``untrack_files``,
+``delete_files``, ``rollback_files``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -146,6 +148,92 @@ class GitService:
                     )
                 except GitError:
                     raise error from None
+
+    async def track_files(self, paths: Sequence[str]) -> None:
+        """Add untracked files to version control (``git add``) — a sanctioned
+        mutation (see module docstring).
+
+        Restricted to paths that are currently untracked (status ``?``), so it
+        only starts tracking new files and can never stage edits to files git
+        already knows about — Grove still has no general staging.
+        """
+        untracked = {c.path for c in await self.status() if c.status == "?"}
+        blocked = sorted(set(paths) - untracked)
+        if blocked:
+            raise GitError(
+                ("add",), 1, "refusing to add already-tracked paths: " + ", ".join(blocked)
+            )
+        await self._exec("add", "--", *paths)
+
+    async def untrack_files(self, paths: Sequence[str]) -> None:
+        """Remove newly-added files from version control (``git restore
+        --staged``) — a sanctioned mutation (see module docstring); the inverse
+        of ``track_files``.
+
+        Restricted to paths with status ``A`` (added, not yet in HEAD), so it
+        only un-does an earlier add: the files stay on disk and simply become
+        untracked again.
+        """
+        added = {c.path for c in await self.status() if c.status == "A"}
+        blocked = sorted(set(paths) - added)
+        if blocked:
+            raise GitError(
+                ("restore", "--staged"),
+                1,
+                "refusing to untrack paths that are not newly added: " + ", ".join(blocked),
+            )
+        await self._exec("restore", "--staged", "--", *paths)
+
+    async def delete_files(self, paths: Sequence[str]) -> None:
+        """Delete untracked files from the working tree — a sanctioned mutation
+        (see module docstring), and a destructive one: like ``stash_drop``
+        there is nothing git can refuse (it's a plain file removal), so the UI
+        must confirm before calling it.
+
+        Restricted to paths that are currently untracked (status ``?``), so it
+        can never delete content git knows about.
+        """
+        untracked = {c.path for c in await self.status() if c.status == "?"}
+        blocked = sorted(set(paths) - untracked)
+        if blocked:
+            raise GitError(
+                ("delete",), 1, "refusing to delete tracked paths: " + ", ".join(blocked)
+            )
+        for path in paths:
+            (self.repo_path / path).unlink(missing_ok=True)
+
+    async def rollback_files(self, paths: Sequence[str]) -> None:
+        """Discard uncommitted changes to tracked files, restoring them to HEAD
+        (``git restore --source=HEAD --staged --worktree``) — a sanctioned
+        mutation (see module docstring), and a destructive one: the changes are
+        gone for good, so the UI must confirm before calling it.
+
+        Restricted to files that exist in HEAD (statuses M/D/T and renames);
+        untracked (``?``) and newly-added (``A``) files are refused — those are
+        ``delete_files``/``untrack_files`` territory. Rolling back a rename
+        restores the original path and removes the renamed copy.
+        """
+        changes = {c.path: c for c in await self.status()}
+        blocked = sorted(
+            p for p in paths
+            if p not in changes or changes[p].status not in {"M", "D", "T", "R"}
+        )
+        if blocked:
+            raise GitError(
+                ("restore", "--source=HEAD"),
+                1,
+                "refusing to roll back paths without discardable changes: " + ", ".join(blocked),
+            )
+        for path in paths:
+            change = changes[path]
+            if change.status == "R" and change.old_path:
+                await self._exec(
+                    "restore", "--source=HEAD", "--staged", "--worktree", "--", change.old_path
+                )
+                await self._exec("restore", "--staged", "--", path)
+                (self.repo_path / path).unlink(missing_ok=True)
+            else:
+                await self._exec("restore", "--source=HEAD", "--staged", "--worktree", "--", path)
 
     async def stash_drop(self, entry: StashEntry) -> None:
         """Delete a stash entry — a sanctioned mutation (see module docstring).
