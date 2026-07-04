@@ -1,9 +1,14 @@
-"""Explorer tab: work tree browsing and file editing, end-to-end."""
+"""Explorer tab: work tree browsing, auto-saving editor, file management."""
 
-from textual.widgets import TabbedContent, TextArea
+from textual.widgets import Input, TabbedContent, TextArea
 
 from grove.app import GroveApp
-from grove.views.explorer_view import EditorPanel, ExplorerView, WorkTree
+from grove.views.explorer_view import (
+    EditorPanel,
+    ExplorerView,
+    FileNameModal,
+    WorkTree,
+)
 from grove.widgets.confirm_modal import ConfirmModal
 
 
@@ -40,66 +45,223 @@ async def test_open_edit_save_roundtrip(repo):
         assert editor.dirty
         assert "modified" in str(editor.border_subtitle)
 
-        await pilot.press("ctrl+s")
+        await pilot.press("ctrl+s")  # manual save, ahead of the autosave timer
         await pilot.pause(0.1)
         assert not editor.dirty
         assert (repo / "a.txt").read_text() == "Xone\nmore\n"
 
 
-async def test_escape_returns_to_tree_and_keeps_file_open(repo):
+async def test_edits_autosave_after_typing_stops(repo, monkeypatch):
+    monkeypatch.setattr(EditorPanel, "AUTOSAVE_DELAY", 0.1)
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
         await pilot.pause(0.1)
-        await pilot.press("escape")
-        assert isinstance(app.focused, WorkTree)
-        assert view.editor.path == repo / "a.txt"
-        # escape from the tree is the app-level quit (confirmed), not a crash
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-        assert isinstance(app.screen_stack[-1], ConfirmModal)
-        await pilot.press("escape")  # cancel the quit
-
-
-async def test_dirty_buffer_guards_opening_another_file(repo):
-    app = GroveApp(repo)
-    async with app.run_test(size=(160, 48)) as pilot:
-        view = await open_explorer(app, pilot)
-        view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
-        await pilot.press("Z")
+        await pilot.press("Y")
         assert view.editor.dirty
-
-        view.open_path(repo / "b.txt")
-        await pilot.pause(0.1)
-        assert isinstance(app.screen_stack[-1], ConfirmModal)
-        await pilot.press("escape")  # cancel: keep editing a.txt
-        await pilot.pause(0.1)
-        assert view.editor.path == repo / "a.txt"
-        assert view.editor.dirty
-
-        view.open_path(repo / "b.txt")
-        await pilot.pause(0.1)
-        await pilot.press("enter")  # confirm the discard
-        await pilot.pause(0.1)
-        assert view.editor.path == repo / "b.txt"
-        assert view.editor.query_one("#editor-area", TextArea).text == "two\n"
+        for _ in range(50):
+            if not view.editor.dirty:
+                break
+            await pilot.pause(0.05)
         assert not view.editor.dirty
-        assert (repo / "a.txt").read_text() == "one\nmore\n"  # never written
+        assert (repo / "a.txt").read_text() == "Yone\nmore\n"
 
 
-async def test_reopening_same_dirty_file_needs_no_confirmation(repo):
+async def test_escape_flushes_and_returns_to_tree(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
         await pilot.pause(0.1)
         await pilot.press("Z")
-        view.open_path(repo / "a.txt")  # reselecting the open file reloads it
+        await pilot.press("escape")  # leaves the editor and saves the pending edit
+        assert isinstance(app.focused, WorkTree)
+        assert view.editor.path == repo / "a.txt"  # the file stays open
+        assert not view.editor.dirty
+        assert (repo / "a.txt").read_text() == "Zone\nmore\n"
+
+
+async def test_switching_files_flushes_the_previous_one(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await pilot.pause(0.1)
+        await pilot.press("Q")
+        view.open_path(repo / "b.txt")  # no confirmation — the edit is saved, not lost
         await pilot.pause(0.1)
         assert not isinstance(app.screen_stack[-1], ConfirmModal)
-        assert not view.editor.dirty  # buffer reloaded from disk
+        assert view.editor.path == repo / "b.txt"
+        assert view.editor.query_one("#editor-area", TextArea).text == "two\n"
+        assert (repo / "a.txt").read_text() == "Qone\nmore\n"
+
+
+async def test_quit_flushes_pending_edit(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await pilot.pause(0.1)
+        await pilot.press("W")
+        await pilot.press("escape")  # to the tree
+        await pilot.press("q")       # quit is confirmed, and the edit is already safe
+        await pilot.pause(0.1)
+        assert isinstance(app.screen_stack[-1], ConfirmModal)
+        assert (repo / "a.txt").read_text() == "Wone\nmore\n"
+        await pilot.press("escape")  # stay
+
+
+async def test_new_file_via_key_and_modal(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        await pilot.press("n")
+        await pilot.pause(0.1)
+        assert isinstance(app.screen_stack[-1], FileNameModal)
+        app.screen_stack[-1].query_one(Input).value = "notes.md"
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+        assert (repo / "notes.md").exists()
+        assert view.editor.path == repo / "notes.md"  # created file opens right away
+
+
+async def test_new_folder_via_key_and_modal(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        await pilot.press("d")
+        await pilot.pause(0.1)
+        assert isinstance(app.screen_stack[-1], FileNameModal)
+        app.screen_stack[-1].query_one(Input).value = "assets/img"
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+        assert (repo / "assets" / "img").is_dir()
+        assert view.editor.path is None  # a folder opens nothing
+
+
+async def test_create_folder_refuses_existing_and_escaping(repo):
+    (repo / "docs").mkdir()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.create_folder(repo, "docs")
+        view.create_folder(repo, "../outside")
+        await pilot.pause(0.1)
+        assert (repo / "docs").is_dir()  # untouched
+        assert not (repo.parent / "outside").exists()
+
+
+async def test_create_file_makes_parent_directories(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.create_file(repo, "docs/guide/intro.md")
+        await pilot.pause(0.2)
+        assert (repo / "docs" / "guide" / "intro.md").exists()
+        assert view.editor.path == repo / "docs" / "guide" / "intro.md"
+
+
+async def test_create_refuses_escaping_the_repo(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.create_file(repo, "../outside.txt")
+        view.create_file(repo, ".git/hook.py")
+        await pilot.pause(0.1)
+        assert not (repo.parent / "outside.txt").exists()
+        assert not (repo / ".git" / "hook.py").exists()
+
+
+async def test_create_refuses_existing_file(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.create_file(repo, "a.txt")
+        await pilot.pause(0.1)
+        assert (repo / "a.txt").read_text() == "one\nmore\n"  # untouched
+        assert view.editor.path is None  # nothing was opened
+
+
+async def test_rename_follows_the_open_file(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await pilot.pause(0.1)
+        await pilot.press("R")  # pending edit must survive the rename
+        view.rename_path(repo / "a.txt", "renamed.txt")
+        await pilot.pause(0.1)
+        assert not (repo / "a.txt").exists()
+        assert (repo / "renamed.txt").read_text() == "Rone\nmore\n"
+        assert view.editor.path == repo / "renamed.txt"
+        assert str(view.editor.border_title) == "renamed.txt"
+
+
+async def test_rename_directory_retargets_open_file(repo):
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "mod.py").write_text("x = 1\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "pkg" / "mod.py")
+        await pilot.pause(0.1)
+        view.rename_path(repo / "pkg", "core")
+        await pilot.pause(0.1)
+        assert (repo / "core" / "mod.py").exists()
+        assert view.editor.path == repo / "core" / "mod.py"
+
+
+async def test_rename_refuses_existing_target(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.rename_path(repo / "a.txt", "b.txt")
+        await pilot.pause(0.1)
+        assert (repo / "a.txt").exists()
+        assert (repo / "b.txt").read_text() == "two\n"  # untouched
+
+
+async def test_delete_file_behind_confirmation(repo):
+    (repo / "scratch.txt").write_text("tmp\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "scratch.txt")
+        await pilot.pause(0.1)
+        view.delete_entry(repo / "scratch.txt")
+        await pilot.pause(0.1)
+        assert isinstance(app.screen_stack[-1], ConfirmModal)
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert not (repo / "scratch.txt").exists()
+        # the open file is gone, so the editor closes back to the placeholder
+        assert view.editor.path is None
+        assert not view.editor.query_one("#editor-area", TextArea).display
+
+
+async def test_delete_refuses_non_empty_directory(repo):
+    (repo / "keep").mkdir()
+    (repo / "keep" / "file.txt").write_text("x\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.delete_entry(repo / "keep")
+        await pilot.pause(0.1)
+        assert not isinstance(app.screen_stack[-1], ConfirmModal)  # refused outright
+        assert (repo / "keep" / "file.txt").exists()
+
+
+async def test_delete_empty_directory(repo):
+    (repo / "empty").mkdir()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.delete_entry(repo / "empty")
+        await pilot.pause(0.1)
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert not (repo / "empty").exists()
 
 
 async def test_binary_file_is_refused(repo):
@@ -123,23 +285,6 @@ async def test_python_file_gets_syntax_highlighting(repo):
         assert view.editor.query_one("#editor-area", TextArea).language == "python"
 
 
-async def test_quit_confirmation_mentions_unsaved_changes(repo):
-    app = GroveApp(repo)
-    async with app.run_test(size=(160, 48)) as pilot:
-        view = await open_explorer(app, pilot)
-        view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
-        await pilot.press("Z")
-        await pilot.press("escape")  # back to the tree
-        await pilot.press("q")
-        await pilot.pause(0.1)
-        modal = app.screen_stack[-1]
-        assert isinstance(modal, ConfirmModal)
-        assert "unsaved changes" in modal.summary
-        assert "a.txt" in modal.summary
-        await pilot.press("escape")
-
-
 async def test_tree_hides_git_directory(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
@@ -154,12 +299,17 @@ async def test_tree_hides_git_directory(repo):
         assert ".git" not in labels
 
 
-async def test_ctrl_s_footer_key_hidden_without_open_file(repo):
+async def test_footer_keys_follow_state(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         editor = view.query_one(EditorPanel)
-        assert editor.check_action("save", ()) is None
+        assert editor.check_action("save", ()) is None  # no file open yet
+        tree = view.query_one(WorkTree)
+        # the tree cursor starts on the repo root, which can't be renamed/deleted
+        assert tree.check_action("rename_entry", ()) is None
+        assert tree.check_action("delete_entry", ()) is None
+        assert tree.check_action("new_file", ()) is True
         view.open_path(repo / "a.txt")
         await pilot.pause(0.1)
         assert editor.check_action("save", ()) is True

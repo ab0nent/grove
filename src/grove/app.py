@@ -328,14 +328,10 @@ class GroveApp(App):
             if confirmed:
                 self.exit()
 
-        summary = "Quit Grove?"
-        editor = self.query_one(ExplorerView).editor
-        if editor.dirty:
-            summary += (
-                f"\n\nThe Explorer has unsaved changes to {editor.border_title} "
-                "that will be lost."
-            )
-        self.push_screen(ConfirmModal(summary, title="Quit"), on_confirm)
+        # the Explorer auto-saves; flushing here covers an edit made within
+        # the last second, so quitting can never drop a buffer
+        self.query_one(ExplorerView).editor.flush()
+        self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
     def action_show_tab(self, pane_id: str) -> None:
         tabs = self.query_one(TabbedContent)

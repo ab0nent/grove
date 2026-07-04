@@ -233,19 +233,34 @@ which now also covers `ctrl+q`).
 (the `.git` directory is hidden) and an editor on the right, like an IDE.
 Selecting a file opens it in the editor and moves focus there — while editing,
 printable keys type into the file (so the tab and quit keys are just
-characters, exactly like the commit-message editor), `ctrl+s` saves, and
-`Escape` returns to the tree with the file kept open. The editor shows line
-numbers, syntax-highlights common languages by file extension, preserves the
-file's newline style, and marks unsaved changes with `● modified` in its
-border (quitting Grove with unsaved changes warns about them in the quit
-confirmation). Opening another file while the buffer is dirty asks to confirm
-the discard first; binary, non-UTF-8, and very large files are refused with a
-notification. Like the Terminal tab, edits made here are your own — Grove only
-writes back exactly what you typed, nothing goes through its git layer, and a
-save is an ordinary working-tree change that shows up in Local Changes via
-auto-refresh, where it can be reviewed, committed, or rolled back like any
-other local change. The tree itself auto-refreshes too, so files created or
-deleted outside Grove appear without any interaction.
+characters, exactly like the commit-message editor). Edits save themselves a
+moment after you stop typing (the `● modified` badge in the border shows the
+brief in-between state), and any pending save is flushed when you leave the
+editor with `Escape` (focus returns to the tree, the file stays open), open
+another file, or quit — so nothing is ever silently dropped; `ctrl+s` still
+saves immediately. The editor shows line numbers, syntax-highlights common
+languages by file extension, and preserves the file's newline style; binary,
+non-UTF-8, and very large files are refused with a notification.
+
+The tree manages files too: `n` creates a file in the selected directory
+(subdirectories in the typed name are created as needed, and the new file
+opens in the editor right away), `d` creates a folder the same way (git only
+tracks files, so it stays out of Local Changes until it has one), `m` renames
+the selected file or directory
+(the prompt is prefilled; an open file follows its new path, pending edit
+included), and `x` deletes the selected file — or empty directory — after a
+confirmation prompt (a tracked file can be restored with Rollback in Local
+Changes; untracked content is lost, which is what the confirmation is for).
+Everything stays inside the repository: names that would escape the work tree
+or reach into `.git` are refused, and the repo root itself can't be renamed or
+deleted.
+
+Like the Terminal tab, all of this is your own doing — Grove only writes back
+exactly what you typed, nothing goes through its git layer, and every save,
+create, rename, or delete is an ordinary working-tree change that shows up in
+Local Changes via auto-refresh, where it can be reviewed, committed, or rolled
+back like any other local change. The tree itself auto-refreshes too, so files
+created or deleted outside Grove appear without any interaction.
 
 ## AI assist (optional)
 
@@ -337,7 +352,7 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
   subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file
-  tree + editor with syntax highlighting)
+  tree + auto-saving editor with syntax highlighting; new/rename/delete files)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
