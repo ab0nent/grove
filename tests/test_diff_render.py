@@ -49,9 +49,18 @@ def test_renderer_applies_syntax_and_emphasis():
     lines = renderer.unified(diff)
     changed = next(line for line in lines if "* 3" in line.plain)
     styles = " ".join(str(span.style) for span in changed.spans)
-    assert "on #1e2f1c" in styles  # add background
-    assert "on #2e5231" in styles  # intraline emphasis on the changed word
+    assert "on #102317" in styles  # add background
+    assert "on #1f3d27" in styles  # intraline emphasis on the changed word
     assert len(changed.spans) > 3  # pygments token spans present
+
+
+def test_renderer_uses_light_palette_when_requested():
+    diff = parse_diff(PY_DIFF)
+    lines = DiffRenderer("x.py", dark=False).unified(diff)
+    changed = next(line for line in lines if "* 3" in line.plain)
+    styles = " ".join(str(span.style) for span in changed.spans)
+    assert "on #ecfdf3" in styles
+    assert "on #bbf7d0" in styles
 
 
 def test_renderer_unknown_extension_falls_back_to_plain():

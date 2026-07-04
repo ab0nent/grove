@@ -316,7 +316,7 @@ class RangeDiffScreen(ModalScreen[None]):
         if not diff.hunks:
             log.write(Text("No text differences", style="dim"))
             return
-        renderer = DiffRenderer(self.change.path)
+        renderer = DiffRenderer(self.change.path, dark=self.app.current_theme.dark)
         width = log.size.width - 2 if log.size.width > 10 else 140
         for line in renderer.render(diff, self.mode, width):
             log.write(line)

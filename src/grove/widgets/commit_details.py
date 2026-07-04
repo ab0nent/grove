@@ -13,18 +13,19 @@ from textual.widgets import Static, Tree
 
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.diff_screen import CommitDiffScreen
 from grove.widgets.history_screen import FileHistoryScreen
 
 STATUS_STYLES = {
-    "A": "#98c379",
-    "M": "#61afef",
+    "A": theme.GREEN,
+    "M": theme.BLUE,
     "D": "dim strike",
-    "R": "#56b6c2",
-    "C": "#56b6c2",
-    "T": "#61afef",
-    "?": "#d19a66",  # untracked-at-stash-time files in the Stash tab
+    "R": theme.CYAN,
+    "C": theme.CYAN,
+    "T": theme.BLUE,
+    "?": theme.YELLOW,  # untracked-at-stash-time files in the Stash tab
 }
 
 
@@ -217,22 +218,31 @@ class CommitDetailsPanel(Vertical):
     ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
-        meta.append(f"{commit.short_sha} ", style="#e5c07b")
+        meta.append(f"{commit.short_sha} ", style=theme.YELLOW)
         meta.append(f"{commit.author_name} ", style="bold")
-        meta.append(f"<{commit.author_email}>\n", style="#56b6c2")
-        meta.append(f"on {commit.authored_at.strftime('%d.%m.%Y at %H:%M')}\n", style="dim")
+        meta.append(f"<{commit.author_email}>\n", style=theme.BLUE)
+        meta.append(
+            f"on {commit.authored_at.strftime('%d.%m.%Y at %H:%M')}\n",
+            style="dim",
+        )
         if commit.refs:
             meta.append("refs: ", style="dim")
             self._append_refs(meta, commit.refs, current_branch)
             meta.append("\n")
         if branches:
-            meta.append(f"In {len(branches)} branch{'es' if len(branches) != 1 else ''}: ", style="dim")
+            meta.append(
+                f"In {len(branches)} branch{'es' if len(branches) != 1 else ''}: ",
+                style="dim",
+            )
             shown = ", ".join(branches[:5])
-            meta.append(shown, style="#56b6c2")
+            meta.append(shown, style=theme.BLUE)
             if len(branches) > 5:
                 meta.append(f" +{len(branches) - 5} more", style="dim")
             meta.append("\n")
-        meta.append(f"{file_count} file{'s' if file_count != 1 else ''} changed", style="dim")
+        meta.append(
+            f"{file_count} file{'s' if file_count != 1 else ''} changed",
+            style="dim",
+        )
         self.query_one("#commit-meta", Static).update(meta)
 
     def _append_refs(self, meta: Text, refs: tuple[str, ...], current_branch: str) -> None:
@@ -243,11 +253,11 @@ class CommitDetailsPanel(Vertical):
             if skip_current and ref == current_branch:
                 continue
             if not first:
-                meta.append(", ", style="#56b6c2")
+                meta.append(", ", style=theme.BLUE)
             first = False
             if ref == "HEAD" and skip_current:
-                meta.append(f"HEAD -> {current_branch}", style="bold #e5c07b")
+                meta.append(f"HEAD -> {current_branch}", style=f"bold {theme.YELLOW}")
             elif ref == "HEAD":
-                meta.append("HEAD", style="bold #e5c07b")
+                meta.append("HEAD", style=f"bold {theme.YELLOW}")
             else:
-                meta.append(ref, style="#56b6c2")
+                meta.append(ref, style=theme.BLUE)

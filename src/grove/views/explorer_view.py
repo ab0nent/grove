@@ -42,6 +42,8 @@ import asyncio
 from pathlib import Path
 from typing import Iterable
 
+from rich.segment import Segment
+from rich.style import Style
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -74,6 +76,8 @@ from grove.widgets.diff_render import (
 )
 from grove.widgets.file_icons import file_icon, folder_icons
 from grove.widgets.footer import GroveFooter
+
+EMPTY_STYLE = Style()
 
 # TextArea language per file suffix — only ever applied when the language is
 # actually available (the textual[syntax] extra), so a lean install just
@@ -392,10 +396,14 @@ class BlameGutter(Widget):
     def render_line(self, y: int) -> Strip:
         width = self.size.width
         if self._blame is None or self._editor is None:
-            return Strip.blank(width)
+            return Strip.blank(width, EMPTY_STYLE)
         line_number = round(self._editor.scroll_y) + y + 1  # blame is 1-based
         text = blame_cell(self._blame.get(line_number), self._author_width)
-        return Strip(list(text.render(self.app.console))).adjust_cell_length(width)
+        segments = [
+            Segment(segment.text, segment.style or EMPTY_STYLE, segment.control)
+            for segment in text.render(self.app.console)
+        ]
+        return Strip(segments).adjust_cell_length(width, EMPTY_STYLE)
 
 
 class EditorPanel(Horizontal):
@@ -604,12 +612,13 @@ class ExplorerView(Horizontal):
         self._opening: set[Path] = set()  # files mid-mount (guards double-open)
 
     def compose(self) -> ComposeResult:
-        tree = WorkTree(self.repo_path, id="explorer-tree")
-        tree.border_title = "Project"
-        # no tooltip, same as the TextAreas and the terminal: the pointer
-        # lives on this surface while browsing, so a tooltip keeps popping
-        # over the entries; the footer keys explain the actions instead
-        yield tree
+        with Vertical(id="explorer-panel"):
+            yield Static("Project", id="explorer-title")
+            tree = WorkTree(self.repo_path, id="explorer-tree")
+            # no tooltip, same as the TextAreas and the terminal: the pointer
+            # lives on this surface while browsing, so a tooltip keeps popping
+            # over the entries; the footer keys explain the actions instead
+            yield tree
         with Vertical(id="editor-side"):
             yield _TabControls()
             placeholder = Static(

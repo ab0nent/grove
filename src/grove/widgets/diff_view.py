@@ -109,7 +109,11 @@ class DiffPanel(Vertical):
             log.write(Text("No changes vs HEAD", style="dim"))
             return
         blame = self._blame if self.annotate else None
-        renderer = DiffRenderer(self._change.path if self._change else "", blame=blame)
+        renderer = DiffRenderer(
+            self._change.path if self._change else "",
+            blame=blame,
+            dark=self.app.current_theme.dark,
+        )
         width = log.size.width - 2 if log.size.width > 10 else 120
         for line in renderer.render(diff, self.mode, width):
             log.write(line)

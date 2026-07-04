@@ -140,7 +140,11 @@ class CommitDiffScreen(ModalScreen[None]):
             log.write(Text("No text changes in this commit", style="dim"))
             return
         blame = self._blame if self.annotate else None
-        renderer = DiffRenderer(self.change.path, blame=blame)
+        renderer = DiffRenderer(
+            self.change.path,
+            blame=blame,
+            dark=self.app.current_theme.dark,
+        )
         width = log.size.width - 2 if log.size.width > 10 else 140
         for line in renderer.render(diff, self.mode, width):
             log.write(line)

@@ -10,9 +10,61 @@ from textual.widgets._footer import FooterKey
 
 class GroveFooter(Footer):
     DEFAULT_CSS = """
+    GroveFooter {
+        layout: horizontal;
+        dock: bottom;
+        height: 1;
+        scrollbar-size: 0 0;
+        background: $background;
+        color: $text-muted;
+    }
     GroveFooter .footer-spacer {
         width: 1fr;
         height: 1;
+    }
+    GroveFooter FooterKey {
+        background: $background;
+        color: $text-muted;
+    }
+    GroveFooter FooterKey:hover {
+        background: $panel;
+    }
+    GroveFooter FooterKey .footer-key--key {
+        color: $primary;
+        background: $background;
+        text-style: bold;
+        padding: 0 1;
+    }
+    GroveFooter FooterKey .footer-key--description {
+        color: $text;
+        background: $background;
+        padding: 0 1 0 0;
+    }
+    GroveFooter FooterKey:hover .footer-key--key {
+        color: $text;
+        background: $primary;
+    }
+    GroveFooter FooterKey:hover .footer-key--description {
+        color: $text;
+        background: $panel;
+    }
+    GroveFooter FooterKey.-command-palette {
+        border-left: vkey $primary;
+        background: $background;
+    }
+    GroveFooter FooterKey.-command-palette .footer-key--key {
+        color: $primary;
+    }
+    GroveFooter FooterKey.-command-palette:hover {
+        background: $background;
+    }
+    GroveFooter FooterKey.-command-palette:hover .footer-key--key {
+        color: $primary;
+        background: $background;
+    }
+    GroveFooter FooterKey.-command-palette:hover .footer-key--description {
+        color: $text;
+        background: $background;
     }
     """
 
