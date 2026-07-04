@@ -18,7 +18,9 @@ from grove.views.ai_view import AIView
 from grove.views.changes_view import ChangesView
 from grove.views.log_view import LogView
 from grove.views.stash_view import StashView
+from grove.views.terminal_view import TerminalView
 from grove.widgets.footer import GroveFooter
+from grove.widgets.terminal import Terminal
 
 
 class GroveApp(App):
@@ -166,6 +168,12 @@ class GroveApp(App):
     #ai-status {
         margin-top: 1;
     }
+    #term-placeholder {
+        width: 1fr;
+        height: 1fr;
+        content-align: center middle;
+        color: $text-muted;
+    }
     """
 
     BINDINGS = [
@@ -177,8 +185,14 @@ class GroveApp(App):
                 tooltip="Stash — stashed changesets"),
         Binding("4", "show_tab('tab-ai')", "AI",
                 tooltip="AI — enable and configure the local Ollama assistant"),
+        Binding("5", "show_tab('tab-terminal')", "Terminal",
+                tooltip="Terminal — shell sessions in tabs, started in the repository root"),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
+        # shadow Textual's built-in priority ctrl+q (plain quit): quitting is
+        # always confirmed in Grove
+        Binding("ctrl+q", "confirm_quit", "Quit", show=False, priority=True,
+                tooltip="Quit Grove (asks to confirm)"),
     ]
 
     def __init__(self, repo_path: Path) -> None:
@@ -245,6 +259,8 @@ class GroveApp(App):
                 yield StashView(self.git)
             with TabPane("AI", id="tab-ai"):
                 yield AIView()
+            with TabPane("Terminal", id="tab-terminal"):
+                yield TerminalView(self.repo_path)
         # overlay layer: sits on the empty right end of the tab bar row without
         # taking layout space; same link-action pattern as the modal ✕ close controls
         quit_corner = Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
@@ -264,6 +280,9 @@ class GroveApp(App):
         elif event.pane.id == "tab-ai":
             # re-check Ollama each time the tab is opened (no-op when disabled)
             self.refresh_ai_health()
+        elif event.pane.id == "tab-terminal":
+            # opening the tab with no sessions left starts a fresh shell
+            self.query_one(TerminalView).ensure_session()
 
     def action_confirm_quit(self) -> None:
         """Quit behind a yes/no modal — bound to q/escape and the ✕ corner control."""
@@ -289,6 +308,10 @@ class GroveApp(App):
         from textual.css.query import NoMatches
         from textual.widgets import DataTable
 
+        if pane.id == "tab-terminal":
+            # drop straight into the active session's shell (or the placeholder)
+            pane.query_one(TerminalView).focus_session()
+            return
         try:
             pane.query(DataTable).first().focus()
         except NoMatches:
@@ -296,6 +319,13 @@ class GroveApp(App):
             for widget in pane.query("Checkbox, Input"):
                 widget.focus()
                 break
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("show_tab", "confirm_quit") and isinstance(self.focused, Terminal):
+            # with a shell focused these keys are typed into the shell, so the
+            # footer must not advertise them (ctrl+o leaves the shell first)
+            return None
+        return True
 
     def refresh_all(self) -> None:
         """Reload every pane at once (used after branch checkout; the regular

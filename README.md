@@ -91,8 +91,8 @@ uv run pyinstaller grove.spec  # → dist/grove
 The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
-The app opens on the Log tab. Keys: `1`/`2`/`3`/`4` switch tabs (Local Changes /
-Log / Stash / AI — shown on the right side of the footer, next to the command palette
+The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5` switch tabs (Local Changes /
+Log / Stash / AI / Terminal — shown on the right side of the footer, next to the command palette
 key — every control, footer keys and buttons and inputs alike, shows a hover
 tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
@@ -209,6 +209,24 @@ follows the highlighted commit; press `f` to switch it to all files that differ
 across the whole range (merge-base `A...B` semantics, like a PR view). Enter on a
 file opens the matching diff — the commit's diff or the range diff.
 
+## Terminal
+
+`5` opens the Terminal tab: real shell sessions (your `$SHELL`, started in the
+repository root) in subtabs, like the IDE's terminal tool window. Opening the
+tab with no sessions running starts one. While the shell is focused, every key
+belongs to the shell — `1`–`5`, `q`, and friends are typed into it, not handled
+by Grove (the footer reflects that) — except two: `ctrl+t` opens another
+session, and `ctrl+o` jumps out to the session tab strip, where the usual keys
+work again: `n` new session, `m` rename, `x` close (after a confirmation — it
+terminates the shell and anything still running in it), `Enter` back into the
+shell, and arrows to switch between sessions. A session closes its own tab when
+its shell exits (`exit` or `ctrl+d`). Anything you run in a session is your own
+shell command — it does not go through Grove's git layer or its read-only
+guarantee, exactly as in any terminal outside Grove; repository changes you
+make there show up in the other tabs via auto-refresh within a few seconds.
+Quitting Grove terminates all sessions (after the usual quit confirmation —
+which now also covers `ctrl+q`).
+
 ## AI assist (optional)
 
 Grove can use a local [Ollama](https://ollama.com/) model to draft text. It is
@@ -266,7 +284,9 @@ uv run ruff check src tests
 
 Layout: `src/grove/git/` is the pure git layer (async CLI wrapper + parsers + lane-graph
 algorithm, no Textual imports); `src/grove/ai/` is the pure AI layer (async Ollama HTTP
-client, also no Textual imports); `src/grove/config.py` persists user settings; and
+client, also no Textual imports); `src/grove/term/` is the pure terminal layer (pty shell
+sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual imports);
+`src/grove/config.py` persists user settings; and
 `src/grove/widgets/` and `src/grove/views/` are the UI.
 
 ## Roadmap
@@ -295,7 +315,8 @@ client, also no Textual imports); `src/grove/config.py` persists user settings; 
   the current branch onto the selected one, `g` merge the selected branch into the
   current one), remote sync of the current branch (`u` pull, `p` push, `f`
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
-  with no upstream takes a second confirmation)
+  with no upstream takes a second confirmation), Terminal tab (shell sessions in
+  subtabs — new/rename/close, pty + pyte emulation)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
@@ -303,5 +324,6 @@ housekeeping, committing, history editing on the current branch, and remote sync
 the current branch with its upstream (plain pull, push, and fetch–prune — no
 force-push, tag or refspec pushes, or remote management), Grove stays a read-only viewer
 by design — no general staging (index manipulation) or other
-mutating actions will be added.
+mutating actions will be added. (The Terminal tab is outside this guarantee
+entirely: it is your own shell, and Grove never types into it.)
 Possible future polish: CI status column.
