@@ -296,6 +296,24 @@ empty folders also get outline glyphs. The flag is read at startup; without a
 Nerd Font those glyphs render as empty boxes, which is why emoji stay the
 default.
 
+Search works at three levels. On the tree, `/` focuses a filter above it
+that narrows the tree to files whose name contains the typed text
+(case-insensitive): folders with no match disappear, the rest expand on
+their own to show what they matched, and the panel title counts the
+matches; `Escape` clears the filter, and again returns to the tree. `f` on
+the tree opens Find in Files — project-wide text search that updates as
+you type, with a match-case toggle and a file-extension filter (`py, md` —
+empty searches every text file). Matching lines are listed with every
+occurrence highlighted, `↑`/`↓` select a result even while you're still
+typing, and `Enter` opens the match in an editor subtab with the
+occurrence selected (searches skip `.git` and whatever the editor couldn't
+open anyway — binary, non-UTF-8, oversized — and stop after 500 matching
+lines). Inside an editor, `ctrl+f` opens a find bar for the current file
+with the same match-case toggle: matches select as you type, `Enter` or
+`↓` jumps to the next and `↑` to the previous, wrapping around with a
+`3/17` counter (the `▲ prev` / `▼ next` controls do the same with the
+mouse), and `Escape` closes the bar and returns to the editor.
+
 The tree manages files too: `n` creates a file in the selected directory
 (subdirectories in the typed name are created as needed, and the new file
 opens in its own subtab right away), `d` creates a folder the same way (git only

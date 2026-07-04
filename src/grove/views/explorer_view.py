@@ -32,6 +32,8 @@ side, and preview alone — the IDE's markdown editor layout control; the
 rendered preview follows the buffer (refreshed on each auto-save), and
 its links work: web links open in the browser, links to files in the
 repository open in their own subtab, anchors scroll the preview.
+``ctrl+f`` opens an in-file
+find bar (match case toggle, next/previous with a counter, wrapping).
 ``ctrl+w`` closes the subtab from inside the editor;
 from the subtab strip, ``x`` closes
 the selected subtab, ``shift+x`` closes all, and ``enter`` steps into the
@@ -39,7 +41,12 @@ editor — the ✕ controls above the strip do the same with the mouse. On
 the tree, ``n`` creates a file and ``d`` a folder (the name prompt is the
 confirmation), ``m`` renames the selected file or directory (prefilled
 prompt), and ``x`` deletes the selected file — or empty directory —
-behind a ``ConfirmModal``.
+behind a ``ConfirmModal``. ``/`` focuses a name filter above the tree
+that narrows it to matching files (expanding to show them), and ``f``
+opens Find in Files — project-wide text search with match-case and
+file-extension filters whose chosen hit opens in an editor subtab at its
+line; both searches are plain read-only walks (``explorer_search.py``),
+never through ``GitService``.
 """
 
 from __future__ import annotations
@@ -71,7 +78,8 @@ from textual.widgets import (
     TextArea,
     Tree,
 )
-from textual.widgets.text_area import LanguageDoesNotExist
+from textual.widgets.text_area import LanguageDoesNotExist, Selection
+from textual.worker import get_current_worker
 
 from grove.git.models import BlameLine
 from grove.git.service import GitError
@@ -80,6 +88,15 @@ from grove.widgets.diff_render import (
     blame_annotation_width,
     blame_author_width,
     blame_cell,
+)
+from grove.widgets.explorer_search import (
+    FILTER_LIMIT,
+    MAX_FILE_BYTES,
+    SEARCH_DEBOUNCE,
+    EditorSearchBar,
+    FindInFilesModal,
+    SearchHit,
+    match_file_names,
 )
 from grove.widgets.file_icons import file_icon, folder_icons
 from grove.widgets.footer import GroveFooter
@@ -117,8 +134,9 @@ _LANGUAGES = {
 }
 
 # refuse to open files past this size — a TUI editor is for source files,
-# and a runaway buffer would freeze the whole app
-_MAX_FILE_BYTES = 1_000_000
+# and a runaway buffer would freeze the whole app (Find in Files shares the
+# cap, so it never surfaces a hit the editor would then refuse)
+_MAX_FILE_BYTES = MAX_FILE_BYTES
 
 
 def _dir_has_content(path: Path) -> bool:
@@ -221,6 +239,13 @@ class WorkTree(DirectoryTree):
         Binding("x", "delete_entry", "Delete",
                 tooltip="Delete the selected file or empty directory from disk "
                 "(asks to confirm)"),
+        Binding("slash", "filter_tree", "Filter",
+                tooltip="Filter the tree to files whose name contains the "
+                "typed text (case-insensitive) — esc in the filter clears it"),
+        Binding("f", "find_in_files", "Find in files",
+                tooltip="Search for text across the project's files, with "
+                "match-case and file-extension filters — the chosen match "
+                "opens in the editor at its line"),
     ]
 
     # the click chain behind the next selection event (0 keyboard, 1 single
@@ -228,8 +253,48 @@ class WorkTree(DirectoryTree):
     # a double click produces its own FileSelected
     _click_chain = 0
 
+    # what the name filter left visible (files to show, directories leading
+    # to them) — None while no filter is active. Built by ExplorerView's
+    # filter worker from a walk of the work tree, so filter_paths stays a
+    # cheap membership test however often directory loads call it.
+    _name_filter: tuple[set[Path], set[Path]] | None = None
+
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
-        return [path for path in paths if path.name != ".git"]
+        entries = [path for path in paths if path.name != ".git"]
+        if self._name_filter is None:
+            return entries
+        files, dirs = self._name_filter
+        return [path for path in entries
+                if (path in dirs if path.is_dir() else path in files)]
+
+    def set_name_filter(self, sets: tuple[set[Path], set[Path]] | None) -> None:
+        self._name_filter = sets
+
+    @property
+    def filter_active(self) -> bool:
+        return self._name_filter is not None
+
+    @work(exclusive=True, group="tree-filter-expand")
+    async def expand_matches(self) -> None:
+        """Expand every directory the name filter left visible — each one
+        leads to a match, so the filtered tree shows its results at once.
+        Bounded, and bails out if the filter is cleared mid-walk."""
+        expanded = 0
+        queue = [self.root]
+        while queue and expanded < 400 and self._name_filter is not None:
+            node = queue.pop(0)
+            if node.data is None or not node.allow_expand:
+                continue
+            try:
+                # same guard as reveal: an auto-refresh reload can orphan the
+                # load queue mid-walk — bail out rather than hang
+                async with asyncio.timeout(2.0):
+                    await self._add_to_load_queue(node)
+            except TimeoutError:
+                return
+            node.expand()
+            expanded += 1
+            queue.extend(node.children)
 
     def render_label(self, node, base_style, style):
         # per-file-type icons (file_icons.py): emoji by default, Nerd Font
@@ -284,6 +349,12 @@ class WorkTree(DirectoryTree):
 
     def action_delete_entry(self) -> None:
         self.query_ancestor(ExplorerView).delete_entry(self.cursor_path)
+
+    def action_filter_tree(self) -> None:
+        self.query_ancestor(ExplorerView).focus_filter()
+
+    def action_find_in_files(self) -> None:
+        self.query_ancestor(ExplorerView).find_in_files()
 
     @work
     async def reveal(self, path: Path) -> None:
@@ -452,6 +523,10 @@ class EditorPanel(Horizontal):
         Binding("ctrl+b", "toggle_annotate", "Annotate", priority=True,
                 tooltip="Toggle per-line git blame annotations beside the code "
                 "(date, author, commit — JetBrains Annotate)"),
+        Binding("ctrl+f", "find", "Find", priority=True,
+                tooltip="Find text in this file — enter or ↓ jumps to the next "
+                "match, ↑ to the previous, with a match-case toggle; esc "
+                "closes the find bar"),
         # markdown files only (see check_action)
         Binding("ctrl+r", "cycle_view", "View", priority=True,
                 tooltip="Cycle the markdown view between the text editor, "
@@ -478,6 +553,9 @@ class EditorPanel(Horizontal):
         self._save_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
+        # the find bar docks above the editor regardless of this panel's
+        # horizontal layout; hidden until ctrl+f
+        yield EditorSearchBar()
         yield BlameGutter()
         # no tooltip on the TextArea, same as the commit-message editors: a
         # tooltip popping over a large editing surface is intrusive
@@ -503,6 +581,7 @@ class EditorPanel(Horizontal):
             editor.language = None
         gutter = self.query_one(BlameGutter)
         gutter.attach(editor)
+        self.query_one(EditorSearchBar).attach(editor)
         # soft wrap is off, so one document line is one visual line and the
         # gutter only has to follow the editor's vertical scroll
         self.watch(editor, "scroll_y", lambda _: gutter.refresh(), init=False)
@@ -605,6 +684,30 @@ class EditorPanel(Horizontal):
         if self.annotate:  # the toggle may have flipped off mid-request
             self.query_one(BlameGutter).set_blame(blame)
 
+    # ---- find in file ----------------------------------------------------------------
+
+    def action_find(self) -> None:
+        """Open the in-file find bar, prefilled from a single-line selection
+        (a kept query from last time still works otherwise)."""
+        editor = self.query_one(TextArea)
+        selected = editor.selected_text
+        prefill = selected if selected and "\n" not in selected else None
+        self.query_one(EditorSearchBar).open_bar(prefill)
+
+    def on_editor_search_bar_closed(self, event: EditorSearchBar.Closed) -> None:
+        event.stop()
+        self.focus_editor()
+
+    def goto(self, line: int, start: int, end: int) -> None:
+        """Select a match — 1-based line, 0-based column span — and scroll
+        it into view; out-of-range values are clamped, since the buffer may
+        have moved under a search result."""
+        editor = self.query_one(TextArea)
+        row = max(0, min(line - 1, editor.document.line_count - 1))
+        width = len(editor.document.get_line(row))
+        editor.selection = Selection((row, min(start, width)), (row, min(end, width)))
+        editor.scroll_cursor_visible(center=True)
+
     # ---- markdown view modes (editor / split / preview) -------------------------------
 
     @property
@@ -627,8 +730,10 @@ class EditorPanel(Horizontal):
         self.query_one(TextArea).display = mode != "preview"
         self.query_one(".editor-preview").display = mode != "editor"
         # blame annotations align with editor lines, which preview-only
-        # mode doesn't show
+        # mode doesn't show — and neither has a text surface for the find bar
         self.query_one(BlameGutter).set_suppressed(mode == "preview")
+        if mode == "preview":
+            self.query_one(EditorSearchBar).close()
         if mode != "editor":
             self._refresh_preview()
         self._update_title()
@@ -663,8 +768,8 @@ class EditorPanel(Horizontal):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "cycle_view" and not self.is_markdown:
             return None  # nothing to preview — hide the key entirely
-        if action == "toggle_annotate" and self.view_mode == "preview":
-            return None  # no editor lines for the annotations to sit beside
+        if action in ("toggle_annotate", "find") and self.view_mode == "preview":
+            return None  # no editor lines to annotate or search
         return True
 
     def _update_title(self) -> None:
@@ -680,6 +785,15 @@ class EditorPanel(Horizontal):
     # ---- focus / close ---------------------------------------------------------------
 
     def action_leave(self) -> None:
+        bar = self.query_one(EditorSearchBar)
+        if bar.display:
+            # this priority binding wins escape even while the find bar has
+            # focus (priority resolves App-down — see the gotchas), so the
+            # bar's close lives here: the first escape closes it (its Closed
+            # handler restores focus to the editor), the next leaves to the
+            # tree
+            bar.close()
+            return
         self.flush()
         # the sibling tree inside the same ExplorerView, like CommitPanel's leave
         self.query_ancestor(ExplorerView).focus_tree()
@@ -717,10 +831,18 @@ class ExplorerView(Horizontal):
         self.repo_path = repo_path
         self._counter = 0        # subtab numbers only go up, so ids never collide
         self._opening: set[Path] = set()  # files mid-mount (guards double-open)
+        self._filter_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="explorer-panel"):
             yield Static("Project", id="explorer-title")
+            yield Input(
+                placeholder="Filter files by name",
+                id="tree-filter",
+                tooltip="Show only files whose name contains this text "
+                "(case-insensitive) — the tree expands to the matches; "
+                "esc clears the filter, enter moves into the tree",
+            )
             tree = WorkTree(self.repo_path, id="explorer-tree")
             # no tooltip, same as the TextAreas and the terminal: the pointer
             # lives on this surface while browsing, so a tooltip keeps popping
@@ -761,12 +883,17 @@ class ExplorerView(Horizontal):
             return
         self.open_path(path)
 
-    def open_path(self, path: Path) -> None:
+    def open_path(self, path: Path, *,
+                  location: tuple[int, int, int] | None = None) -> None:
         """Open a file in a subtab and step into its editor — an already-open
-        file just activates its existing subtab instead of opening twice."""
+        file just activates its existing subtab instead of opening twice.
+        *location* (a 1-based line with a 0-based column span, from Find in
+        Files) selects that occurrence once the editor is up."""
         editor = self._editor_for(path)
         if editor is not None:
             self._activate(editor)
+            if location is not None:
+                editor.goto(*location)
             return
         if path in self._opening:
             return  # a repeated open racing the first subtab's mount
@@ -774,7 +901,7 @@ class ExplorerView(Horizontal):
         if text is None:
             return
         self._opening.add(path)
-        self._add_editor(path, text)
+        self._add_editor(path, text, location)
 
     def _read(self, path: Path) -> str | None:
         """Read a file for editing; None (with a notification) for binary,
@@ -794,7 +921,8 @@ class ExplorerView(Horizontal):
             return None
 
     @work
-    async def _add_editor(self, path: Path, text: str) -> None:
+    async def _add_editor(self, path: Path, text: str,
+                          location: tuple[int, int, int] | None = None) -> None:
         try:
             self._counter += 1
             editor = EditorPanel(path, text)
@@ -804,6 +932,8 @@ class ExplorerView(Horizontal):
             self._update_placeholder()
             tabs.active = pane.id
             editor.focus_editor()
+            if location is not None:
+                editor.goto(*location)
         finally:
             self._opening.discard(path)
 
@@ -935,7 +1065,11 @@ class ExplorerView(Horizontal):
     def refresh_tree(self) -> None:
         """Reload the work tree (expansion is preserved); the open editor
         buffers are deliberately left alone."""
-        self.query_one(WorkTree).reload()
+        tree = self.query_one(WorkTree)
+        tree.reload()
+        if tree.filter_active:
+            # a reload collapses lazily-loaded levels — re-show the matches
+            tree.expand_matches()
 
     def focus_tree(self) -> None:
         self.query_one(WorkTree).focus()
@@ -958,6 +1092,89 @@ class ExplorerView(Horizontal):
                 return None
             return True if self.active_editor is not None else None
         return True
+
+    # ---- search (tree name filter + find in files) -----------------------------------
+
+    def focus_filter(self) -> None:
+        self.query_one("#tree-filter", Input).focus()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id != "tree-filter":
+            return  # e.g. a find bar's input, which stops its own events
+        event.stop()
+        # debounce like the log search: filter after the last keystroke
+        if self._filter_timer is not None:
+            self._filter_timer.stop()
+        self._filter_timer = self.set_timer(SEARCH_DEBOUNCE, self._kick_filter)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id != "tree-filter":
+            return
+        event.stop()
+        if self._filter_timer is not None:  # apply a pending edit right away
+            self._filter_timer.stop()
+            self._kick_filter()
+        self.focus_tree()
+
+    def on_key(self, event) -> None:
+        # escape in the filter input: clear the filter first, then (or when
+        # already empty) return to the tree — the log search's pattern; both
+        # claim the key from the app's quit binding
+        filter_input = self.query_one("#tree-filter", Input)
+        if event.key == "escape" and filter_input.has_focus:
+            event.stop()
+            event.prevent_default()
+            if filter_input.value:
+                filter_input.value = ""  # Changed → debounce clears the filter
+            else:
+                self.focus_tree()
+
+    def _kick_filter(self) -> None:
+        self._filter_timer = None
+        self._filter_files(self.query_one("#tree-filter", Input).value.strip())
+
+    @work(exclusive=True, thread=True, group="tree-filter")
+    def _filter_files(self, pattern: str) -> None:
+        """Walk the work tree for name matches off the UI thread — a big
+        repository must not stall the app between keystrokes."""
+        worker = get_current_worker()
+        if pattern:
+            files, dirs, truncated = match_file_names(
+                self.repo_path, pattern, is_cancelled=lambda: worker.is_cancelled
+            )
+            result: tuple[set[Path], set[Path]] | None = (files, dirs)
+        else:
+            result, truncated = None, False
+        if not worker.is_cancelled:  # superseded by a newer pattern — stay quiet
+            self.app.call_from_thread(self._apply_filter, result, truncated)
+
+    def _apply_filter(self, result: tuple[set[Path], set[Path]] | None,
+                      truncated: bool) -> None:
+        tree = self.query_one(WorkTree)
+        tree.set_name_filter(result)
+        title = self.query_one("#explorer-title", Static)
+        if result is None:
+            title.update("Project")
+        else:
+            count = len(result[0])
+            label = f"Project — {count} match" + ("" if count == 1 else "es")
+            if truncated:
+                label += f" (first {FILTER_LIMIT})"
+            title.update(label)
+        tree.reload()
+        if result is not None:
+            tree.expand_matches()
+
+    def find_in_files(self) -> None:
+        """Push the project-wide text search; the chosen match opens in an
+        editor subtab with the occurrence selected."""
+
+        def on_result(hit: SearchHit | None) -> None:
+            if hit is not None:
+                self.open_path(hit.path,
+                               location=(hit.line, hit.spans[0][0], hit.spans[0][1]))
+
+        self.app.push_screen(FindInFilesModal(self.repo_path), on_result)
 
     # ---- file management -----------------------------------------------------------
 
