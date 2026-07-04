@@ -91,8 +91,8 @@ uv run pyinstaller grove.spec  # → dist/grove
 The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
-The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5` switch tabs (Local Changes /
-Log / Stash / AI / Terminal — shown on the right side of the footer, next to the command palette
+The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5`/`6` switch tabs (Local Changes /
+Log / Stash / AI / Terminal / Explorer — shown on the right side of the footer, next to the command palette
 key — every control, footer keys and buttons and inputs alike, shows a hover
 tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
@@ -214,7 +214,7 @@ file opens the matching diff — the commit's diff or the range diff.
 `5` opens the Terminal tab: real shell sessions (your `$SHELL`, started in the
 repository root) in subtabs, like the IDE's terminal tool window. Opening the
 tab with no sessions running starts one. While the shell is focused, every key
-belongs to the shell — `1`–`5`, `q`, and friends are typed into it, not handled
+belongs to the shell — `1`–`6`, `q`, and friends are typed into it, not handled
 by Grove (the footer reflects that) — except two: `ctrl+t` opens another
 session, and `ctrl+o` jumps out to the session tab strip, where the usual keys
 work again: `n` new session, `m` rename, `x` close (after a confirmation — it
@@ -226,6 +226,26 @@ guarantee, exactly as in any terminal outside Grove; repository changes you
 make there show up in the other tabs via auto-refresh within a few seconds.
 Quitting Grove terminates all sessions (after the usual quit confirmation —
 which now also covers `ctrl+q`).
+
+## Explorer
+
+`6` opens the Explorer tab: the project's work tree as a file tree on the left
+(the `.git` directory is hidden) and an editor on the right, like an IDE.
+Selecting a file opens it in the editor and moves focus there — while editing,
+printable keys type into the file (so the tab and quit keys are just
+characters, exactly like the commit-message editor), `ctrl+s` saves, and
+`Escape` returns to the tree with the file kept open. The editor shows line
+numbers, syntax-highlights common languages by file extension, preserves the
+file's newline style, and marks unsaved changes with `● modified` in its
+border (quitting Grove with unsaved changes warns about them in the quit
+confirmation). Opening another file while the buffer is dirty asks to confirm
+the discard first; binary, non-UTF-8, and very large files are refused with a
+notification. Like the Terminal tab, edits made here are your own — Grove only
+writes back exactly what you typed, nothing goes through its git layer, and a
+save is an ordinary working-tree change that shows up in Local Changes via
+auto-refresh, where it can be reviewed, committed, or rolled back like any
+other local change. The tree itself auto-refreshes too, so files created or
+deleted outside Grove appear without any interaction.
 
 ## AI assist (optional)
 
@@ -316,7 +336,8 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   current one), remote sync of the current branch (`u` pull, `p` push, `f`
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
-  subtabs — new/rename/close, pty + pyte emulation)
+  subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file
+  tree + editor with syntax highlighting)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
@@ -324,6 +345,8 @@ housekeeping, committing, history editing on the current branch, and remote sync
 the current branch with its upstream (plain pull, push, and fetch–prune — no
 force-push, tag or refspec pushes, or remote management), Grove stays a read-only viewer
 by design — no general staging (index manipulation) or other
-mutating actions will be added. (The Terminal tab is outside this guarantee
-entirely: it is your own shell, and Grove never types into it.)
+mutating actions will be added. (The Terminal and Explorer tabs are outside this
+guarantee entirely: the shell is your own, Grove never types into it, and the
+editor only writes back exactly what you typed — neither goes through Grove's
+git layer.)
 Possible future polish: CI status column.

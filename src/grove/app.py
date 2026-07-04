@@ -16,6 +16,7 @@ from grove.config import GroveConfig
 from grove.git.service import GitError, GitService
 from grove.views.ai_view import AIView
 from grove.views.changes_view import ChangesView
+from grove.views.explorer_view import ExplorerView
 from grove.views.log_view import LogView
 from grove.views.stash_view import StashView
 from grove.views.terminal_view import TerminalView
@@ -174,6 +175,29 @@ class GroveApp(App):
         content-align: center middle;
         color: $text-muted;
     }
+    #explorer-tree {
+        width: 32%;
+        min-width: 28;
+        border: round $primary 60%;
+        border-title-color: $text;
+    }
+    EditorPanel {
+        width: 68%;
+        border: round $primary 60%;
+        border-title-color: $text;
+        border-subtitle-color: $warning;
+    }
+    EditorPanel TextArea {
+        height: 1fr;
+        scrollbar-size-vertical: 1;
+        scrollbar-size-horizontal: 1;
+    }
+    #editor-placeholder {
+        width: 1fr;
+        height: 1fr;
+        content-align: center middle;
+        color: $text-muted;
+    }
     """
 
     BINDINGS = [
@@ -187,6 +211,8 @@ class GroveApp(App):
                 tooltip="AI — enable and configure the local Ollama assistant"),
         Binding("5", "show_tab('tab-terminal')", "Terminal",
                 tooltip="Terminal — shell sessions in tabs, started in the repository root"),
+        Binding("6", "show_tab('tab-explorer')", "Explorer",
+                tooltip="Explorer — browse the work tree and edit files"),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
         # shadow Textual's built-in priority ctrl+q (plain quit): quitting is
@@ -248,6 +274,9 @@ class GroveApp(App):
             self.query_one(ChangesView).refresh_status()
         if worktree_changed:
             self.query_one(StashView).refresh_stashes()
+            # files appearing/disappearing show up in the work tree too; the
+            # reload preserves expansion and never touches the editor buffer
+            self.query_one(ExplorerView).refresh_tree()
 
     def compose(self) -> ComposeResult:
         with TabbedContent(initial="tab-log"):
@@ -261,6 +290,8 @@ class GroveApp(App):
                 yield AIView()
             with TabPane("Terminal", id="tab-terminal"):
                 yield TerminalView(self.repo_path)
+            with TabPane("Explorer", id="tab-explorer"):
+                yield ExplorerView(self.repo_path)
         # overlay layer: sits on the empty right end of the tab bar row without
         # taking layout space; same link-action pattern as the modal ✕ close controls
         quit_corner = Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
@@ -283,6 +314,9 @@ class GroveApp(App):
         elif event.pane.id == "tab-terminal":
             # opening the tab with no sessions left starts a fresh shell
             self.query_one(TerminalView).ensure_session()
+        elif event.pane.id == "tab-explorer":
+            # catch up on files created or deleted since the tab was last open
+            self.query_one(ExplorerView).refresh_tree()
 
     def action_confirm_quit(self) -> None:
         """Quit behind a yes/no modal — bound to q/escape and the ✕ corner control."""
@@ -294,7 +328,14 @@ class GroveApp(App):
             if confirmed:
                 self.exit()
 
-        self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
+        summary = "Quit Grove?"
+        editor = self.query_one(ExplorerView).editor
+        if editor.dirty:
+            summary += (
+                f"\n\nThe Explorer has unsaved changes to {editor.border_title} "
+                "that will be lost."
+            )
+        self.push_screen(ConfirmModal(summary, title="Quit"), on_confirm)
 
     def action_show_tab(self, pane_id: str) -> None:
         tabs = self.query_one(TabbedContent)
@@ -311,6 +352,10 @@ class GroveApp(App):
         if pane.id == "tab-terminal":
             # drop straight into the active session's shell (or the placeholder)
             pane.query_one(TerminalView).focus_session()
+            return
+        if pane.id == "tab-explorer":
+            # back into the open file's editor, or the tree when none is open
+            pane.query_one(ExplorerView).focus_pane()
             return
         try:
             pane.query(DataTable).first().focus()
