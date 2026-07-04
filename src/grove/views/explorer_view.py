@@ -22,7 +22,11 @@ editor (``escape``), closing a subtab, renaming, or quitting — closing a
 subtab can therefore never lose anything, which is why it needs no
 confirmation. ``ctrl+s`` still saves immediately, but only out of muscle
 memory: auto-save makes it redundant, so it stays off the footer (a
-hidden binding). ``ctrl+w`` closes the subtab from inside the editor;
+hidden binding). ``ctrl+b`` toggles per-line git blame annotations beside
+the code (date, author, commit — the diff panels' ``a``, and JetBrains'
+Annotate); the blame itself is an ordinary read-only ``GitService.blame``
+of the saved file, refreshed after every save so it tracks the buffer.
+``ctrl+w`` closes the subtab from inside the editor;
 from the subtab strip, ``x`` closes
 the selected subtab, ``shift+x`` closes all, and ``enter`` steps into the
 editor — the ✕ controls above the strip do the same with the mouse. On
@@ -45,7 +49,9 @@ from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen
+from textual.strip import Strip
 from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import (
     DirectoryTree,
     Input,
@@ -58,7 +64,14 @@ from textual.widgets import (
 )
 from textual.widgets.text_area import LanguageDoesNotExist
 
+from grove.git.models import BlameLine
+from grove.git.service import GitError
 from grove.widgets.confirm_modal import ConfirmModal
+from grove.widgets.diff_render import (
+    blame_annotation_width,
+    blame_author_width,
+    blame_cell,
+)
 from grove.widgets.file_icons import file_icon, folder_icons
 from grove.widgets.footer import GroveFooter
 
@@ -337,8 +350,57 @@ class _TabControls(Static):
         self.query_ancestor(ExplorerView).close_all()
 
 
-class EditorPanel(Vertical):
-    """One open file: a code ``TextArea`` inside its own subtab.
+class BlameGutter(Widget):
+    """Per-line git blame beside the editor — JetBrains "Annotate".
+
+    Renders one annotation cell (date, author, sha) per visible document
+    line, in the same format as the diff panels' blame gutter, kept in step
+    with the editor's vertical scroll. The blame data comes from the
+    read-only ``GitService.blame`` of the file *on disk*, which the panel
+    saves before every (re)load, so line numbers always match the buffer.
+    Hidden entirely while annotations are off.
+    """
+
+    DEFAULT_CSS = """
+    BlameGutter {
+        width: auto;
+        height: 1fr;
+    }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.display = False
+        self._blame: dict[int, BlameLine] | None = None
+        self._author_width = 0
+        self._editor: TextArea | None = None
+
+    def attach(self, editor: TextArea) -> None:
+        """The sibling TextArea whose scroll position drives the gutter."""
+        self._editor = editor
+
+    def set_blame(self, blame: dict[int, BlameLine] | None) -> None:
+        self._blame = blame
+        if blame is None:
+            self.display = False
+            return
+        self._author_width = blame_author_width(blame)
+        self.styles.width = blame_annotation_width(self._author_width)
+        self.display = True
+        self.refresh()
+
+    def render_line(self, y: int) -> Strip:
+        width = self.size.width
+        if self._blame is None or self._editor is None:
+            return Strip.blank(width)
+        line_number = round(self._editor.scroll_y) + y + 1  # blame is 1-based
+        text = blame_cell(self._blame.get(line_number), self._author_width)
+        return Strip(list(text.render(self.app.console))).adjust_cell_length(width)
+
+
+class EditorPanel(Horizontal):
+    """One open file: a code ``TextArea`` inside its own subtab, with an
+    optional ``BlameGutter`` on its left (``ctrl+b``).
 
     Owns the file path, the dirty flag, and the auto-save: an edit schedules
     a save shortly after typing stops, and ``flush`` saves immediately at
@@ -359,6 +421,9 @@ class EditorPanel(Vertical):
                 "after you stop typing)"),
         Binding("ctrl+w", "close", "Close tab", priority=True,
                 tooltip="Close this file's tab, saving any pending edit first"),
+        Binding("ctrl+b", "toggle_annotate", "Annotate", priority=True,
+                tooltip="Toggle per-line git blame annotations beside the code "
+                "(date, author, commit — JetBrains Annotate)"),
         Binding("escape", "leave", "To tree", priority=True,
                 tooltip="Save any pending edit and return focus to the file tree "
                 "(the file stays open)"),
@@ -376,9 +441,11 @@ class EditorPanel(Vertical):
         self.path = path
         self._text = text
         self.dirty = False
+        self.annotate = False
         self._save_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
+        yield BlameGutter()
         # no tooltip on the TextArea, same as the commit-message editors: a
         # tooltip popping over a large editing surface is intrusive
         yield TextArea(show_line_numbers=True, soft_wrap=False, tab_behavior="indent")
@@ -394,6 +461,11 @@ class EditorPanel(Vertical):
             # tree-sitter is importable but this language's package isn't
             # (a partial syntax install) — degrade to plain text, don't crash
             editor.language = None
+        gutter = self.query_one(BlameGutter)
+        gutter.attach(editor)
+        # soft wrap is off, so one document line is one visual line and the
+        # gutter only has to follow the editor's vertical scroll
+        self.watch(editor, "scroll_y", lambda _: gutter.refresh(), init=False)
         self._update_title()
 
     # ---- save ----------------------------------------------------------------------
@@ -412,6 +484,10 @@ class EditorPanel(Vertical):
             self.notify(str(error), severity="error", title="Explorer")
             return False
         self._set_buffer_dirty(False)
+        if self.annotate:
+            # the save may have moved lines — re-blame the file so the
+            # gutter lines up with the buffer again
+            self._load_blame()
         return True
 
     def discard(self) -> None:
@@ -445,6 +521,42 @@ class EditorPanel(Vertical):
         """Follow the open file to its new path after a rename."""
         self.path = path
         self._update_title()
+        if self.annotate:
+            self._load_blame()  # blame is keyed to the path
+
+    # ---- annotate (git blame) --------------------------------------------------------
+
+    def action_toggle_annotate(self) -> None:
+        """Toggle the blame gutter — like ``a`` on the diff panels, but for
+        the whole file being edited."""
+        if self.annotate:
+            self.annotate = False
+            self.query_one(BlameGutter).set_blame(None)
+            return
+        # blame reads the file on disk, so any pending edit is saved first
+        # (annotate is still off here, so the flush can't double-load; a
+        # failed save just annotates the last-saved content)
+        self.flush()
+        self.annotate = True
+        self._load_blame()
+
+    @work(exclusive=True, group="editor-blame")
+    async def _load_blame(self) -> None:
+        try:
+            rel = self.path.relative_to(self.app.repo_path)
+        except ValueError:
+            rel = self.path
+        try:
+            blame = await self.app.git.blame(str(rel))
+        except GitError as error:
+            # e.g. an untracked file: git has no history to annotate
+            self.annotate = False
+            self.query_one(BlameGutter).set_blame(None)
+            self.notify(error.stderr.strip() or str(error),
+                        severity="error", title="git blame")
+            return
+        if self.annotate:  # the toggle may have flipped off mid-request
+            self.query_one(BlameGutter).set_blame(blame)
 
     def _update_title(self) -> None:
         try:

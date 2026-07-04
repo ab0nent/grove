@@ -23,6 +23,32 @@ MIN_AUTHOR_WIDTH = 10
 Spans = list[tuple[int, int]]
 
 
+def blame_author_width(blame: dict[int, BlameLine] | None) -> int:
+    """Author column width fitting the longest committed author, clamped."""
+    author_lengths = [
+        len(b.author) for b in (blame or {}).values() if not b.is_uncommitted
+    ]
+    return min(max([MIN_AUTHOR_WIDTH, *author_lengths]), MAX_AUTHOR_WIDTH)
+
+
+def blame_annotation_width(author_width: int) -> int:
+    """Total gutter width: "dd.mm.yy <author> <sha7> "."""
+    return 8 + 1 + author_width + 1 + 7 + 1
+
+
+def blame_cell(info: BlameLine | None, author_width: int) -> Text:
+    """One JetBrains-style annotation cell, blank-padded when there is
+    nothing to show — shared by the diff gutters and the Explorer editor's."""
+    width = blame_annotation_width(author_width)
+    if info is None:
+        return Text(" " * width)
+    if info.is_uncommitted:
+        return Text(f"{'not committed yet':<{width - 1}} ", style="italic #d19a66")
+    author = info.author[:author_width]
+    cell = f"{info.authored_at:%d.%m.%y} {author:<{author_width}} {info.sha[:7]} "
+    return Text(cell, style=ANNOTATION_STYLE)
+
+
 class DiffRenderer:
     """Renders a parsed FileDiff into Rich Text lines, in unified or split layout.
 
@@ -32,14 +58,8 @@ class DiffRenderer:
 
     def __init__(self, path: str, blame: dict[int, BlameLine] | None = None) -> None:
         self._blame = blame
-        author_lengths = [
-            len(b.author) for b in (blame or {}).values() if not b.is_uncommitted
-        ]
-        self._author_width = min(
-            max([MIN_AUTHOR_WIDTH, *author_lengths]), MAX_AUTHOR_WIDTH
-        )
-        # "dd.mm.yy <author> <sha7> "
-        self.annotation_width = 8 + 1 + self._author_width + 1 + 7 + 1
+        self._author_width = blame_author_width(blame)
+        self.annotation_width = blame_annotation_width(self._author_width)
         self._syntax: Syntax | None = None
         try:
             lexer = Syntax.guess_lexer(path, code="")
@@ -155,16 +175,7 @@ class DiffRenderer:
         if self._blame is None:
             return Text()
         info = self._blame.get(new_line_number) if new_line_number is not None else None
-        if info is None:
-            return Text(" " * self.annotation_width)
-        if info.is_uncommitted:
-            return Text(
-                f"{'not committed yet':<{self.annotation_width - 1}} ",
-                style="italic #d19a66",
-            )
-        author = info.author[: self._author_width]
-        cell = f"{info.authored_at:%d.%m.%y} {author:<{self._author_width}} {info.sha[:7]} "
-        return Text(cell, style=ANNOTATION_STYLE)
+        return blame_cell(info, self._author_width)
 
     def _emphasis(self, run: Run) -> dict[int, Spans]:
         """Intraline word-diff spans for index-paired del/add lines, keyed by id(line)."""

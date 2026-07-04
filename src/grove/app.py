@@ -206,6 +206,7 @@ class GroveApp(App):
         border-subtitle-color: $warning;
     }
     EditorPanel TextArea {
+        width: 1fr;
         height: 1fr;
         scrollbar-size-vertical: 1;
         scrollbar-size-horizontal: 1;

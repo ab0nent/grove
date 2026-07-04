@@ -4,6 +4,7 @@ from textual.widgets import Input, TabbedContent, TextArea
 
 from grove.app import GroveApp
 from grove.views.explorer_view import (
+    BlameGutter,
     EditorPanel,
     ExplorerView,
     FileNameModal,
@@ -574,3 +575,71 @@ async def test_locate_selects_active_file_in_tree(repo):
         assert tree.cursor_path != deep
         await pilot.click("#editor-tab-controls", offset=(1, 0))
         assert await cursor_lands()
+
+
+async def test_annotate_shows_blame_gutter(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        gutter = editor.query_one(BlameGutter)
+        assert not editor.annotate
+        assert not gutter.display
+
+        await pilot.press("ctrl+b")
+        for _ in range(50):  # blame loads async
+            if gutter._blame is not None:
+                break
+            await pilot.pause(0.05)
+        assert editor.annotate
+        assert gutter.display
+        # a.txt is tracked with two committed lines
+        assert set(gutter._blame) == {1, 2}
+        assert gutter._blame[1].author == "Test User"
+        assert not gutter._blame[1].is_uncommitted
+
+        await pilot.press("ctrl+b")
+        await pilot.pause(0.1)
+        assert not editor.annotate
+        assert not gutter.display
+
+
+async def test_annotate_flushes_and_marks_uncommitted_lines(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        area_of(editor).move_cursor((2, 0))
+        await pilot.press("f", "r", "e", "s", "h", "enter")
+        assert editor.dirty
+
+        await pilot.press("ctrl+b")
+        gutter = editor.query_one(BlameGutter)
+        for _ in range(50):
+            if gutter._blame is not None:
+                break
+            await pilot.pause(0.05)
+        # the pending edit was saved before blaming, so the new line is
+        # covered and flagged as not committed yet
+        assert not editor.dirty
+        assert (repo / "a.txt").read_text() == "one\nmore\nfresh\n"
+        assert gutter._blame[3].is_uncommitted
+
+
+async def test_annotate_refuses_untracked_file(repo):
+    (repo / "new.txt").write_text("hello\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "new.txt")
+        editor = await wait_for_editor(view, pilot, repo / "new.txt")
+
+        await pilot.press("ctrl+b")
+        for _ in range(50):  # the toggle flips back off when blame errors
+            if not editor.annotate:
+                break
+            await pilot.pause(0.05)
+        assert not editor.annotate
+        assert not editor.query_one(BlameGutter).display

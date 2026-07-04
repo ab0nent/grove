@@ -243,7 +243,13 @@ is flushed when you leave the editor with `Escape` (focus returns to the
 tree, the file stays open), close a subtab, or quit — so nothing is ever
 silently dropped, and closing subtabs never needs a confirmation. `ctrl+s`
 still saves immediately, though auto-save makes it redundant (it's kept for
-muscle memory and stays off the footer). Closing: `ctrl+w` closes the current
+muscle memory and stays off the footer). `ctrl+b` toggles per-line git blame
+annotations beside the code — date, author, and commit, JetBrains'
+Annotate, same as `a` on the diff panels (any pending edit is saved first,
+and the gutter refreshes after each auto-save so it keeps lining up with
+the buffer; lines not committed yet are marked as such, and an untracked
+file has no history to annotate, so the toggle refuses with a
+notification). Closing: `ctrl+w` closes the current
 subtab from inside the editor; from the subtab strip (click it, or arrow
 along it to preview open files) `x` closes the selected subtab, `shift+x`
 closes all, `l` locates the active file — selects it in the project tree,
