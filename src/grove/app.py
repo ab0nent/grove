@@ -345,6 +345,19 @@ class GroveApp(App):
         background: $background;
         color: $text;
     }
+    EditorPanel .editor-preview {
+        /* the rendered markdown pane: half the panel in split view, all of
+           it in preview-only view */
+        width: 1fr;
+        height: 1fr;
+        padding: 0 1;
+        background: $background;
+        scrollbar-size-vertical: 1;
+        scrollbar-size-horizontal: 1;
+    }
+    EditorPanel .editor-preview Markdown {
+        background: $background;
+    }
     #editor-placeholder {
         width: 1fr;
         height: 1fr;

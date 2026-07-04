@@ -266,7 +266,14 @@ Annotate, same as `a` on the diff panels (any pending edit is saved first,
 and the gutter refreshes after each auto-save so it keeps lining up with
 the buffer; lines not committed yet are marked as such, and an untracked
 file has no history to annotate, so the toggle refuses with a
-notification). Closing: `ctrl+w` closes the current
+notification). For markdown files, `ctrl+r` cycles the view between the
+text editor, editor and rendered preview side by side, and preview alone —
+the same three layouts as JetBrains' markdown editor control (the key only
+appears on markdown files; the current layout shows in the panel border).
+The preview re-renders a moment after you stop typing, riding the
+auto-save, and its links work: web links open in the browser, links to
+files in the repository open in their own subtab, and anchors scroll the
+preview. Closing: `ctrl+w` closes the current
 subtab from inside the editor; from the subtab strip (click it, or arrow
 along it to preview open files) `x` closes the selected subtab, `shift+x`
 closes all, `l` locates the active file — selects it in the project tree,
@@ -414,3 +421,8 @@ guarantee entirely: the shell is your own, Grove never types into it, and the
 editor only writes back exactly what you typed — neither goes through Grove's
 git layer.)
 Possible future polish: CI status column.
+
+
+
+
+

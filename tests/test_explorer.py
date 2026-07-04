@@ -1,6 +1,6 @@
 """Explorer tab: work tree browsing, editor subtabs, auto-save, file management."""
 
-from textual.widgets import DataTable, Input, TabbedContent, TextArea, Tree
+from textual.widgets import DataTable, Input, Markdown, TabbedContent, TextArea, Tree
 
 from grove.app import GroveApp
 from grove.views.explorer_view import (
@@ -643,6 +643,96 @@ async def test_annotate_refuses_untracked_file(repo):
             await pilot.pause(0.05)
         assert not editor.annotate
         assert not editor.query_one(BlameGutter).display
+
+
+async def open_markdown(view, pilot, repo, text="# Title\n\nbody\n"):
+    (repo / "notes.md").write_text(text)
+    view.open_path(repo / "notes.md")
+    return await wait_for_editor(view, pilot, repo / "notes.md")
+
+
+async def test_markdown_view_modes_cycle(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        editor = await open_markdown(view, pilot, repo)
+        preview = editor.query_one(".editor-preview")
+        assert editor.view_mode == "editor"
+        assert not preview.display
+
+        await pilot.press("ctrl+r")  # editor + preview side by side
+        await pilot.pause(0.2)
+        assert editor.view_mode == "split"
+        assert preview.display and area_of(editor).display
+        assert editor.query_one(Markdown).source == "# Title\n\nbody\n"
+        assert "editor + preview" in str(editor.border_subtitle)
+
+        await pilot.press("ctrl+r")  # preview alone; focus moves to it
+        await pilot.pause(0.2)
+        assert editor.view_mode == "preview"
+        assert preview.display and not area_of(editor).display
+        assert app.focused is preview
+        assert "preview" in str(editor.border_subtitle)
+
+        await pilot.press("ctrl+r")  # back to the plain editor
+        await pilot.pause(0.2)
+        assert editor.view_mode == "editor"
+        assert not preview.display and area_of(editor).display
+        assert app.focused is area_of(editor)
+        assert str(editor.border_subtitle) == ""
+
+
+async def test_markdown_preview_follows_autosave(repo, monkeypatch):
+    monkeypatch.setattr(EditorPanel, "AUTOSAVE_DELAY", 0.1)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        editor = await open_markdown(view, pilot, repo)
+        await pilot.press("ctrl+r")  # split view
+        await pilot.pause(0.2)
+        await pilot.press("Z")
+        for _ in range(50):  # the preview re-renders when the autosave lands
+            if editor.query_one(Markdown).source.startswith("Z"):
+                break
+            await pilot.pause(0.05)
+        assert not editor.dirty
+        assert editor.query_one(Markdown).source == "Z# Title\n\nbody\n"
+
+
+async def test_view_mode_key_only_for_markdown(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        assert editor.check_action("cycle_view", ()) is None
+        await pilot.press("ctrl+r")  # a no-op on a non-markdown file
+        await pilot.pause(0.1)
+        assert editor.view_mode == "editor"
+        assert not editor.query_one(".editor-preview").display
+
+        md_editor = await open_markdown(view, pilot, repo)
+        assert md_editor.check_action("cycle_view", ()) is True
+        assert md_editor.check_action("toggle_annotate", ()) is True
+        await pilot.press("ctrl+r", "ctrl+r")  # into preview-only mode
+        await pilot.pause(0.2)
+        # annotations align with editor lines, so the key hides in preview
+        assert md_editor.check_action("toggle_annotate", ()) is None
+
+
+async def test_rename_off_markdown_resets_view_mode(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        editor = await open_markdown(view, pilot, repo)
+        await pilot.press("ctrl+r")
+        await pilot.pause(0.2)
+        assert editor.view_mode == "split"
+        view.rename_path(repo / "notes.md", "notes.txt")
+        await pilot.pause(0.2)
+        assert editor.path == repo / "notes.txt"
+        assert editor.view_mode == "editor"  # nothing to preview anymore
+        assert not editor.query_one(".editor-preview").display
 
 
 # ---- o: open in Explorer from the Local Changes and Log tabs ----------------------

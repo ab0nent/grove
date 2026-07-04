@@ -26,6 +26,12 @@ hidden binding). ``ctrl+b`` toggles per-line git blame annotations beside
 the code (date, author, commit — the diff panels' ``a``, and JetBrains'
 Annotate); the blame itself is an ordinary read-only ``GitService.blame``
 of the saved file, refreshed after every save so it tracks the buffer.
+``ctrl+r`` cycles a markdown
+file's view between the text editor, editor and rendered preview side by
+side, and preview alone — the IDE's markdown editor layout control; the
+rendered preview follows the buffer (refreshed on each auto-save), and
+its links work: web links open in the browser, links to files in the
+repository open in their own subtab, anchors scroll the preview.
 ``ctrl+w`` closes the subtab from inside the editor;
 from the subtab strip, ``x`` closes
 the selected subtab, ``shift+x`` closes all, and ``enter`` steps into the
@@ -47,7 +53,7 @@ from rich.style import Style
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -57,6 +63,7 @@ from textual.widget import Widget
 from textual.widgets import (
     DirectoryTree,
     Input,
+    Markdown,
     Static,
     TabbedContent,
     TabPane,
@@ -376,6 +383,7 @@ class BlameGutter(Widget):
         super().__init__()
         self.display = False
         self._blame: dict[int, BlameLine] | None = None
+        self._suppressed = False
         self._author_width = 0
         self._editor: TextArea | None = None
 
@@ -385,13 +393,20 @@ class BlameGutter(Widget):
 
     def set_blame(self, blame: dict[int, BlameLine] | None) -> None:
         self._blame = blame
-        if blame is None:
-            self.display = False
-            return
-        self._author_width = blame_author_width(blame)
-        self.styles.width = blame_annotation_width(self._author_width)
-        self.display = True
+        if blame is not None:
+            self._author_width = blame_author_width(blame)
+            self.styles.width = blame_annotation_width(self._author_width)
+        self._sync_display()
         self.refresh()
+
+    def set_suppressed(self, suppressed: bool) -> None:
+        """Hide the gutter regardless of blame state — preview-only view
+        mode shows no editor lines for the annotations to align with."""
+        self._suppressed = suppressed
+        self._sync_display()
+
+    def _sync_display(self) -> None:
+        self.display = self._blame is not None and not self._suppressed
 
     def render_line(self, y: int) -> Strip:
         width = self.size.width
@@ -408,7 +423,8 @@ class BlameGutter(Widget):
 
 class EditorPanel(Horizontal):
     """One open file: a code ``TextArea`` inside its own subtab, with an
-    optional ``BlameGutter`` on its left (``ctrl+b``).
+    optional ``BlameGutter`` on its left (``ctrl+b``) and, for markdown
+    files, a rendered ``Markdown`` preview on its right (``ctrl+r``).
 
     Owns the file path, the dirty flag, and the auto-save: an edit schedules
     a save shortly after typing stops, and ``flush`` saves immediately at
@@ -417,6 +433,10 @@ class EditorPanel(Horizontal):
     """
 
     AUTOSAVE_DELAY = 1.0  # seconds after the last keystroke
+
+    # markdown view modes, in ctrl+r cycling order — the same three layouts
+    # as the IDE's markdown editor control
+    VIEW_MODES = ("editor", "split", "preview")
 
     BINDINGS = [
         # priority: a focused TextArea would otherwise swallow the keys
@@ -432,6 +452,10 @@ class EditorPanel(Horizontal):
         Binding("ctrl+b", "toggle_annotate", "Annotate", priority=True,
                 tooltip="Toggle per-line git blame annotations beside the code "
                 "(date, author, commit — JetBrains Annotate)"),
+        # markdown files only (see check_action)
+        Binding("ctrl+r", "cycle_view", "View", priority=True,
+                tooltip="Cycle the markdown view between the text editor, "
+                "editor and rendered preview side by side, and preview alone"),
         Binding("escape", "leave", "To tree", priority=True,
                 tooltip="Save any pending edit and return focus to the file tree "
                 "(the file stays open)"),
@@ -450,6 +474,7 @@ class EditorPanel(Horizontal):
         self._text = text
         self.dirty = False
         self.annotate = False
+        self.view_mode = "editor"
         self._save_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
@@ -457,6 +482,13 @@ class EditorPanel(Horizontal):
         # no tooltip on the TextArea, same as the commit-message editors: a
         # tooltip popping over a large editing surface is intrusive
         yield TextArea(show_line_numbers=True, soft_wrap=False, tab_behavior="indent")
+        # the rendered markdown, hidden until a view mode asks for it — always
+        # composed (cheap while empty) so a rename onto .md just works. No
+        # tooltip, for the same reason as the TextArea: it's a large reading
+        # surface the pointer lives on.
+        preview = VerticalScroll(Markdown(), classes="editor-preview")
+        preview.display = False
+        yield preview
 
     def on_mount(self) -> None:
         editor = self.query_one(TextArea)
@@ -496,6 +528,10 @@ class EditorPanel(Horizontal):
             # the save may have moved lines — re-blame the file so the
             # gutter lines up with the buffer again
             self._load_blame()
+        if self.view_mode != "editor":
+            # the preview rides the auto-save debounce: it re-renders a
+            # moment after typing stops, not on every keystroke
+            self._refresh_preview()
         return True
 
     def discard(self) -> None:
@@ -528,6 +564,9 @@ class EditorPanel(Horizontal):
     def retarget(self, path: Path) -> None:
         """Follow the open file to its new path after a rename."""
         self.path = path
+        if not self.is_markdown and self.view_mode != "editor":
+            # renamed away from markdown — nothing to preview anymore
+            self._set_view_mode("editor")
         self._update_title()
         if self.annotate:
             self._load_blame()  # blame is keyed to the path
@@ -566,13 +605,77 @@ class EditorPanel(Horizontal):
         if self.annotate:  # the toggle may have flipped off mid-request
             self.query_one(BlameGutter).set_blame(blame)
 
+    # ---- markdown view modes (editor / split / preview) -------------------------------
+
+    @property
+    def is_markdown(self) -> bool:
+        return _LANGUAGES.get(self.path.suffix.lower()) == "markdown"
+
+    def action_cycle_view(self) -> None:
+        """Cycle editor → editor + preview → preview for markdown files —
+        the IDE's markdown editor layout control."""
+        if not self.is_markdown:
+            return
+        modes = self.VIEW_MODES
+        self._set_view_mode(modes[(modes.index(self.view_mode) + 1) % len(modes)])
+        # focus follows the visible surface (the TextArea just hid under
+        # preview-only mode, and hidden widgets can't keep focus)
+        self.focus_editor()
+
+    def _set_view_mode(self, mode: str) -> None:
+        self.view_mode = mode
+        self.query_one(TextArea).display = mode != "preview"
+        self.query_one(".editor-preview").display = mode != "editor"
+        # blame annotations align with editor lines, which preview-only
+        # mode doesn't show
+        self.query_one(BlameGutter).set_suppressed(mode == "preview")
+        if mode != "editor":
+            self._refresh_preview()
+        self._update_title()
+        # the annotate/view gates in check_action depend on the mode, and
+        # gates are only re-evaluated on an explicit refresh
+        self.screen.refresh_bindings()
+
+    def _refresh_preview(self) -> None:
+        # Markdown.update returns an AwaitComplete that schedules itself —
+        # nothing to await here
+        self.query_one(Markdown).update(self.query_one(TextArea).text)
+
+    def on_markdown_link_clicked(self, event: Markdown.LinkClicked) -> None:
+        """Links in the preview work like the IDE's: web links open in the
+        browser, links to repository files open in their own subtab, and
+        anchors scroll the preview."""
+        event.stop()
+        href = event.href
+        if href.startswith(("http://", "https://")):
+            self.app.open_url(href)
+            return
+        if href.startswith("#"):
+            self.query_one(Markdown).goto_anchor(href[1:])
+            return
+        target = (self.path.parent / href.split("#", 1)[0]).resolve()
+        if target.is_file() and target.is_relative_to(self.app.repo_path):
+            self.query_ancestor(ExplorerView).open_path(target)
+        else:
+            self.notify(f"Can't open link target {href!r}",
+                        severity="warning", title="Explorer")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "cycle_view" and not self.is_markdown:
+            return None  # nothing to preview — hide the key entirely
+        if action == "toggle_annotate" and self.view_mode == "preview":
+            return None  # no editor lines for the annotations to sit beside
+        return True
+
     def _update_title(self) -> None:
         try:
             name = self.path.relative_to(self.app.repo_path)
         except ValueError:
             name = self.path
         self.border_title = str(name)
-        self.border_subtitle = "● modified" if self.dirty else ""
+        mode = {"split": "editor + preview", "preview": "preview"}.get(self.view_mode, "")
+        dirty = "● modified" if self.dirty else ""
+        self.border_subtitle = " · ".join(part for part in (dirty, mode) if part)
 
     # ---- focus / close ---------------------------------------------------------------
 
@@ -585,7 +688,11 @@ class EditorPanel(Horizontal):
         self.query_ancestor(ExplorerView).close_editor(self)
 
     def focus_editor(self) -> None:
-        self.query_one(TextArea).focus()
+        if self.view_mode == "preview":
+            # the TextArea is hidden — the scrollable preview takes its place
+            self.query_one(".editor-preview").focus()
+        else:
+            self.query_one(TextArea).focus()
 
 
 class ExplorerView(Horizontal):
