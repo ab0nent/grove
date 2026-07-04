@@ -11,10 +11,10 @@ in Local Changes through the auto-refresh poll, where they can be
 reviewed, committed, or rolled back like any other local change.
 
 Each open file lives in its own subtab on the editor side, like the IDE's
-editor tabs (and like the Terminal tab's sessions). Clicking a file in
-the tree opens its subtab — or just activates it when the file is already
-open — while focus stays on the tree, so clicking around previews files;
-``enter`` on a file (or a click into the editor pane) steps into the
+editor tabs (and like the Terminal tab's sessions). A single click in
+the tree only moves the cursor — there is no preview; ``enter`` on a
+file or a *double* click opens it in its own subtab (an already-open
+file just activates its subtab, never a duplicate) and steps into the
 editor. While editing, printable keys type into the file (so the app
 tab/quit keys are simply characters). Edits save themselves a moment
 after typing stops, and any pending save is flushed when leaving the
@@ -198,9 +198,10 @@ class WorkTree(DirectoryTree):
                 "(asks to confirm)"),
     ]
 
-    # whether the next selection event came from a mouse click (preview) as
-    # opposed to keyboard enter (open and edit) — Tree's messages don't say
-    _clicked = False
+    # the click chain behind the next selection event (0 keyboard, 1 single
+    # click, 2+ double click) — Tree's messages don't say, and each click of
+    # a double click produces its own FileSelected
+    _click_chain = 0
 
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
         return [path for path in paths if path.name != ".git"]
@@ -233,12 +234,14 @@ class WorkTree(DirectoryTree):
     def _on_click(self, event) -> None:
         # runs alongside Tree's own _on_click (every MRO handler is
         # dispatched), which does the actual selecting — this only remembers
-        # that a click, not a key, produced the coming FileSelected
-        self._clicked = True
+        # how the coming FileSelected was produced
+        self._click_chain = event.chain
 
-    def consume_click(self) -> bool:
-        clicked, self._clicked = self._clicked, False
-        return clicked
+    def consume_click(self) -> int:
+        """The click chain behind the next selection event: 0 for keyboard,
+        1 for a single click, 2+ for a double click."""
+        chain, self._click_chain = self._click_chain, 0
+        return chain
 
     @property
     def cursor_path(self) -> Path | None:
@@ -451,18 +454,19 @@ class ExplorerView(Horizontal):
         tree = WorkTree(self.repo_path, id="explorer-tree")
         tree.border_title = "Project"
         tree.tooltip = (
-            "The repository's work tree — select a file to open it in the editor; "
-            "n creates a file, d a folder, m renames, x deletes"
+            "The repository's work tree — double-click a file (or press enter) "
+            "to open it in the editor; n creates a file, d a folder, m renames, "
+            "x deletes"
         )
         yield tree
         with Vertical(id="editor-side"):
             yield _TabControls()
             placeholder = Static(
-                "No file open — select one in the tree.", id="editor-placeholder"
+                "No file open — double-click one in the tree.", id="editor-placeholder"
             )
             placeholder.tooltip = (
-                "The editor is empty — pick a file in the work tree on the left "
-                "to open it"
+                "The editor is empty — double-click a file in the work tree on "
+                "the left (or press enter on it) to open it"
             )
             yield placeholder
             yield TabbedContent(id="editor-tabs")
@@ -474,7 +478,7 @@ class ExplorerView(Horizontal):
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         event.stop()
-        self.select_path(event.path, from_click=self.query_one(WorkTree).consume_click())
+        self.select_path(event.path, click_chain=self.query_one(WorkTree).consume_click())
 
     def on_directory_tree_directory_selected(
         self, event: DirectoryTree.DirectorySelected
@@ -482,26 +486,28 @@ class ExplorerView(Horizontal):
         # a directory click must not leak its flag into the next keyboard enter
         self.query_one(WorkTree).consume_click()
 
-    def select_path(self, path: Path, *, from_click: bool = False) -> None:
-        """Tree selection. A click previews: the file's subtab opens (or just
-        activates, when already open) but focus stays where the click put it
-        (the tree). Keyboard enter opens and steps into the editor."""
-        self.open_path(path, focus=not from_click)
+    def select_path(self, path: Path, *, click_chain: int = 0) -> None:
+        """Tree selection. A single click only moves the tree cursor — no
+        preview; keyboard enter or a double click opens the file and steps
+        into the editor."""
+        if click_chain == 1:
+            return
+        self.open_path(path)
 
-    def open_path(self, path: Path, *, focus: bool = True) -> None:
-        """Open a file in a subtab — an already-open file just activates its
-        existing subtab instead of opening twice."""
+    def open_path(self, path: Path) -> None:
+        """Open a file in a subtab and step into its editor — an already-open
+        file just activates its existing subtab instead of opening twice."""
         editor = self._editor_for(path)
         if editor is not None:
-            self._activate(editor, focus)
+            self._activate(editor)
             return
         if path in self._opening:
-            return  # a double click racing the first subtab's mount
+            return  # a repeated open racing the first subtab's mount
         text = self._read(path)
         if text is None:
             return
         self._opening.add(path)
-        self._add_editor(path, text, focus)
+        self._add_editor(path, text)
 
     def _read(self, path: Path) -> str | None:
         """Read a file for editing; None (with a notification) for binary,
@@ -521,7 +527,7 @@ class ExplorerView(Horizontal):
             return None
 
     @work
-    async def _add_editor(self, path: Path, text: str, focus: bool) -> None:
+    async def _add_editor(self, path: Path, text: str) -> None:
         try:
             self._counter += 1
             editor = EditorPanel(path, text)
@@ -530,26 +536,18 @@ class ExplorerView(Horizontal):
             await tabs.add_pane(pane)
             self._update_placeholder()
             tabs.active = pane.id
-            if focus:
-                editor.focus_editor()
+            editor.focus_editor()
         finally:
             self._opening.discard(path)
 
-    def _activate(self, editor: EditorPanel, focus: bool) -> None:
-        tabs = self.query_one("#editor-tabs", TabbedContent)
+    def _activate(self, editor: EditorPanel) -> None:
+        # stepping into the editor also sidesteps the hidden-pane focus-flip
+        # gotcha: focus never lingers in a subtab that just got hidden
         pane = editor.query_ancestor(TabPane)
         if pane is None or not pane.id:
             return
-        focused = self.app.focused
-        if (not focus and focused is not None and tabs in focused.ancestors_with_self
-                and pane not in focused.ancestors_with_self):
-            # focus sits inside another (about to be hidden) subtab — leaving
-            # it there would flip the active tab right back (Textual gotcha),
-            # so step into the target editor instead
-            focus = True
-        tabs.active = pane.id
-        if focus:
-            editor.focus_editor()
+        self.query_one("#editor-tabs", TabbedContent).active = pane.id
+        editor.focus_editor()
 
     # ---- closing subtabs ---------------------------------------------------------------
 

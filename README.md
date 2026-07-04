@@ -231,10 +231,10 @@ which now also covers `ctrl+q`).
 
 `6` opens the Explorer tab: the project's work tree as a file tree on the left
 (the `.git` directory is hidden) and editor subtabs on the right, like an
-IDE's editor tabs. Each file opens in its own subtab; clicking a file opens it
-— or just activates its existing subtab, never a duplicate — while focus
-stays on the tree, so clicking around previews files. `Enter` on a file (or a
-click into the editor pane) steps into the editor to start editing. While
+IDE's editor tabs. A single click in the tree only selects — nothing opens.
+`Enter` on a file or a double click opens it in its own subtab (an
+already-open file just activates its subtab, never a duplicate) and steps
+into the editor to start editing. While
 editing, printable keys type into the file (so the tab and quit keys are just
 characters, exactly like the commit-message editor). Edits save themselves a
 moment after you stop typing (a `●` appears on the subtab and a `● modified`

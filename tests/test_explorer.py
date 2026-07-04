@@ -73,34 +73,32 @@ async def test_each_file_gets_its_own_subtab(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
-        view.select_path(repo / "a.txt", from_click=True)
+        view.select_path(repo / "a.txt", click_chain=2)
         editor_a = await wait_for_editor(view, pilot, repo / "a.txt")
-        view.select_path(repo / "b.txt", from_click=True)
+        view.select_path(repo / "b.txt", click_chain=2)
         editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
         assert subtab_count(view) == 2
         assert view.active_editor is editor_b  # the new subtab activates
 
-        # re-selecting an open file activates its subtab, never a duplicate
-        view.select_path(repo / "a.txt", from_click=True)
+        # re-opening an open file activates its subtab, never a duplicate
+        view.select_path(repo / "a.txt", click_chain=2)
         await pilot.pause(0.2)
         assert subtab_count(view) == 2
         assert view.active_editor is editor_a
 
 
-async def test_click_previews_without_stealing_focus(repo):
+async def test_single_click_selects_without_opening(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         tree = view.query_one(WorkTree)
-        view.select_path(repo / "a.txt", from_click=True)  # what a tree click does
-        await wait_for_editor(view, pilot, repo / "a.txt")
-        assert app.focused is tree  # loaded on the right, tree keeps focus
-        view.select_path(repo / "b.txt", from_click=True)
-        await wait_for_editor(view, pilot, repo / "b.txt")
+        view.select_path(repo / "a.txt", click_chain=1)  # what a tree click does
+        await pilot.pause(0.3)
+        assert subtab_count(view) == 0  # no preview — a single click opens nothing
         assert app.focused is tree
 
 
-async def test_real_mouse_click_previews_end_to_end(repo):
+async def test_real_mouse_clicks_end_to_end(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
@@ -111,11 +109,12 @@ async def test_real_mouse_click_previews_end_to_end(repo):
             await pilot.pause(0.05)
         # rows: repo root, a.txt, b.txt (.git filtered out) — offset is
         # widget-relative, so the border shifts every row down by one
-        await pilot.click(tree, offset=(8, 2))
+        await pilot.click(tree, offset=(8, 2))  # single click: cursor only
+        await pilot.pause(0.3)
+        assert subtab_count(view) == 0
+        assert app.focused is tree
+        await pilot.double_click(tree, offset=(8, 2))  # double click opens
         editor = await wait_for_editor(view, pilot, repo / "a.txt")
-        assert app.focused is tree  # a real click loads but the tree keeps focus
-        # keyboard enter on the same node steps into the editor
-        await pilot.press("enter")
         await pilot.pause(0.1)
         assert app.focused is area_of(editor)
 
@@ -518,3 +517,27 @@ async def test_footer_rename_delete_follow_the_tree_cursor(repo):
         await pilot.pause(0.1)
         assert "rename_entry" not in footer_actions()
         assert "delete_entry" not in footer_actions()
+
+
+async def test_double_click_opens_and_steps_into_editor(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+
+        # double click on an unopened file: opens the subtab and takes focus
+        view.select_path(repo / "a.txt", click_chain=2)
+        editor_a = await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.pause(0.1)
+        assert app.focused is area_of(editor_a)
+
+        # ...and on an already-open file: activates its subtab and refocuses
+        view.select_path(repo / "b.txt", click_chain=2)
+        editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
+        await pilot.pause(0.1)
+        assert view.active_editor is editor_b
+        view.focus_tree()
+        view.select_path(repo / "a.txt", click_chain=2)
+        await pilot.pause(0.1)
+        assert subtab_count(view) == 2
+        assert view.active_editor is editor_a
+        assert app.focused is area_of(editor_a)
