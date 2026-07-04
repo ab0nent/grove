@@ -360,6 +360,13 @@ class GroveApp(App):
         # (The TabActivated handler focuses again later, which is a harmless no-op.)
         self._focus_pane(tabs.get_pane(pane_id))
 
+    def open_in_explorer(self, path: Path) -> None:
+        """Switch to the Explorer tab with the given work-tree file open in an
+        editor subtab — the `o` key on the Local Changes file list and the Log
+        tab's commit-details file tree."""
+        self.action_show_tab("tab-explorer")
+        self.query_one(ExplorerView).open_path(path)
+
     def _focus_pane(self, pane: TabPane) -> None:
         from textual.css.query import NoMatches
         from textual.widgets import DataTable

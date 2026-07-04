@@ -86,6 +86,8 @@ class ChangesListPanel(Vertical):
                 tooltip="Discard the file's uncommitted changes, restoring HEAD (asks to confirm)"),
         Binding("h", "file_history", "History",
                 tooltip="Show the selected file's commit history"),
+        Binding("o", "open_in_explorer", "Explorer",
+                tooltip="Open the selected file in the Explorer tab's editor"),
     ]
 
     class FileSelected(Message):
@@ -206,6 +208,16 @@ class ChangesListPanel(Vertical):
         change = self._selected_change()
         if change is not None and change.status != "?":  # untracked files have no history
             self.app.push_screen(FileHistoryScreen(self.git, change.path))
+
+    def action_open_in_explorer(self) -> None:
+        change = self._selected_change()
+        if change is None:
+            return
+        target = self.git.repo_path / change.path
+        if not target.is_file():  # a deleted change has nothing on disk to open
+            self.notify(f"{change.path} is not in the working tree", timeout=3)
+            return
+        self.app.open_in_explorer(target)
 
     def action_toggle_select(self) -> None:
         change = self._selected_change()

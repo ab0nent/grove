@@ -107,6 +107,9 @@ Selecting a branch filters the log; selecting a commit shows
 its changed files and metadata; double-click (or `d`) on a file in any files pane
 (Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
 it with `Esc`, `q`, or the `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
+On the Local Changes file list and the Commit Details file tree, `o` opens the
+selected file — as it is on disk now — in the Explorer tab's editor (a file no
+longer in the working tree, e.g. a deleted change, is refused with a notice).
 
 Grove auto-refreshes: every few seconds it fingerprints HEAD, refs, and the working
 tree, and reloads only the panes whose data actually changed — cursor positions and

@@ -1,6 +1,6 @@
 """Explorer tab: work tree browsing, editor subtabs, auto-save, file management."""
 
-from textual.widgets import Input, TabbedContent, TextArea
+from textual.widgets import DataTable, Input, TabbedContent, TextArea, Tree
 
 from grove.app import GroveApp
 from grove.views.explorer_view import (
@@ -643,3 +643,72 @@ async def test_annotate_refuses_untracked_file(repo):
             await pilot.pause(0.05)
         assert not editor.annotate
         assert not editor.query_one(BlameGutter).display
+
+
+# ---- o: open in Explorer from the Local Changes and Log tabs ----------------------
+
+
+async def changes_table(app, pilot, rows):
+    from grove.widgets.changes_list import ChangesListPanel
+
+    await pilot.press("1")
+    await pilot.pause(0.5)
+    table = app.query_one(ChangesListPanel).query_one(DataTable)
+    for _ in range(50):
+        if table.row_count == rows:
+            break
+        await pilot.pause(0.05)
+    assert table.row_count == rows
+    return table
+
+
+async def test_o_opens_local_change_in_explorer(repo):
+    (repo / "a.txt").write_text("one\nmore\nedited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await changes_table(app, pilot, rows=1)
+
+        await pilot.press("o")
+        await pilot.pause(0.2)
+        assert app.query_one(TabbedContent).active == "tab-explorer"
+        view = app.query_one(ExplorerView)
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        assert area_of(editor).text == "one\nmore\nedited\n"
+        assert app.focused is area_of(editor)
+
+
+async def test_o_on_deleted_change_stays_put(repo):
+    (repo / "a.txt").unlink()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await changes_table(app, pilot, rows=1)
+
+        await pilot.press("o")
+        await pilot.pause(0.2)
+        assert app.query_one(TabbedContent).active == "tab-local-changes"
+        assert subtab_count(app.query_one(ExplorerView)) == 0
+
+
+async def test_o_opens_commit_file_in_explorer(repo):
+    from grove.widgets.commit_graph import CommitGraphPanel
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        graph = app.query_one(CommitGraphPanel).query_one(DataTable)
+        for _ in range(50):
+            if graph.row_count:
+                break
+            await pilot.pause(0.05)
+        await pilot.pause(0.3)  # details of the merge commit load (file tree: b.txt)
+        app.query_one("#files-tree", Tree).focus()
+        await pilot.pause()
+
+        await pilot.press("down", "o")
+        await pilot.pause(0.2)
+        assert app.query_one(TabbedContent).active == "tab-explorer"
+        view = app.query_one(ExplorerView)
+        editor = await wait_for_editor(view, pilot, repo / "b.txt")
+        assert area_of(editor).text == "two\n"
+        assert app.focused is area_of(editor)

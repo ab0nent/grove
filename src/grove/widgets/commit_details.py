@@ -67,6 +67,9 @@ class CommitDetailsPanel(Vertical):
                 tooltip="Open the selected file's diff in a modal"),
         Binding("h", "file_history", "History",
                 tooltip="Show the selected file's commit history"),
+        Binding("o", "open_in_explorer", "Explorer",
+                tooltip="Open the selected file, as it is on disk now, "
+                "in the Explorer tab's editor"),
         Binding("g", "summarize", "[AI] Summarize",
                 tooltip="Summarize this commit with AI"),
     ]
@@ -115,6 +118,16 @@ class CommitDetailsPanel(Vertical):
         change = self._cursor_change()
         if change is not None:
             self.app.push_screen(FileHistoryScreen(self.git, change.path))
+
+    def action_open_in_explorer(self) -> None:
+        change = self._cursor_change()
+        if change is None:
+            return
+        target = self.git.repo_path / change.path
+        if not target.is_file():  # deleted since (or by) this commit — nothing to open
+            self.notify(f"{change.path} is not in the working tree", timeout=3)
+            return
+        self.app.open_in_explorer(target)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "summarize" and not self.app.ai_available:
