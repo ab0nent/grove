@@ -15,6 +15,7 @@ from pathlib import Path
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:3b"
+DEFAULT_THEME = "grove-zinc-dark"
 
 
 def config_path() -> Path:
@@ -30,6 +31,7 @@ class GroveConfig:
     ai_enabled: bool = False
     ollama_url: str = DEFAULT_OLLAMA_URL
     ollama_model: str = DEFAULT_OLLAMA_MODEL
+    theme: str = DEFAULT_THEME
     # Explorer tree icons: Nerd Font glyphs with per-type colors instead of the
     # default emoji. Off by default because the glyphs only render when the
     # terminal uses a Nerd Font-patched font. No UI toggle — set it in the

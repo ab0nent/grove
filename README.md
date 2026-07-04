@@ -77,6 +77,19 @@ Then run Grove (uv installs the dependencies on first run):
 uv run grove [path-to-repo]   # defaults to the current directory
 ```
 
+### Recommended font
+
+Grove is a terminal UI, so the app cannot set its own font at runtime; the
+terminal emulator controls text rendering. For the intended JetBrains-style
+look, install JetBrains Mono and select it in your terminal profile:
+
+```sh
+brew install --cask font-jetbrains-mono
+```
+
+Then choose `JetBrains Mono` in Terminal, iTerm2, Ghostty, WezTerm, or the
+JetBrains IDE terminal settings before running `uv run grove`.
+
 ## Build a standalone binary
 
 `grove.spec` builds a single self-contained executable with
@@ -99,7 +112,8 @@ tooltip describing what it does), arrows to navigate, `/` search, `h` file histo
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
 footer with the tab keys; there is no manual refresh key — refresh is automatic, see
-below). Quitting always asks for confirmation first: `q`, `Escape` (when nothing
+below), `ctrl+shift+l` switches between the dark and light themes and saves the choice.
+Quitting always asks for confirmation first: `q`, `Escape` (when nothing
 more local consumes it — modals, the commit editor, and the search/filter inputs
 use Escape to dismiss or clear themselves first), and the `✕ quit` control in the
 top-right corner all open the same stay-or-exit prompt (`Enter` exits, `Esc` stays).

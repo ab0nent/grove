@@ -17,6 +17,7 @@ from textual.widgets import DataTable, Input
 from grove.git.graph import GraphBuilder, GraphRow
 from grove.git.models import Commit
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 
 CHUNK_SIZE = 300
 LOAD_MORE_THRESHOLD = 40
@@ -54,7 +55,15 @@ class LogFilter:
             return cls(sha=query)
         return cls(grep=query)
 
-LANE_COLORS = ["#98c379", "#d19a66", "#61afef", "#c678dd", "#56b6c2", "#e06c75", "#e5c07b"]
+LANE_COLORS = [
+    theme.BLUE,
+    theme.GREEN,
+    theme.PURPLE,
+    theme.CYAN,
+    theme.YELLOW,
+    theme.RED,
+    "#8fb3a2",
+]
 
 
 def lane_color(lane: int) -> str:
@@ -96,7 +105,7 @@ def render_graph_cell(row: GraphRow) -> Text:
 def render_subject_cell(commit: Commit, max_width: int) -> Text:
     text = Text()
     for ref in commit.refs:
-        style = "bold #e5c07b" if ref == "HEAD" else "bold #56b6c2"
+        style = f"bold {theme.YELLOW}" if ref == "HEAD" else f"bold {theme.BLUE}"
         text.append(f"[{ref}] ", style=style)
     text.append(commit.subject)
     text.truncate(max(max_width, 20), overflow="ellipsis")

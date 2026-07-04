@@ -2,25 +2,78 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from rich.style import Style
 from rich.syntax import Syntax
-from rich.text import Text
+from rich.text import Span, Text
 
 from grove.git.diff import DiffLine, FileDiff, Run, hunk_segments, intraline_spans
 from grove.git.models import BlameLine
-
-ADD_FG = "#98c379"
-DEL_FG = "#e06c75"
-ADD_BG = "on #1e2f1c"
-DEL_BG = "on #362020"
-ADD_EMPH = "on #2e5231"
-DEL_EMPH = "on #5c2b2e"
-HUNK_STYLE = "italic #56b6c2 on #1c2430"
 GUTTER_WIDTH = 12
 ANNOTATION_STYLE = "#6a7380"
 MAX_AUTHOR_WIDTH = 20
 MIN_AUTHOR_WIDTH = 10
 
 Spans = list[tuple[int, int]]
+
+
+def without_background(style: Style | str) -> Style:
+    if isinstance(style, str):
+        style = Style.parse(style)
+    return Style(
+        color=style.color,
+        bold=style.bold,
+        dim=style.dim,
+        italic=style.italic,
+        underline=style.underline,
+        blink=style.blink,
+        blink2=style.blink2,
+        reverse=style.reverse,
+        conceal=style.conceal,
+        strike=style.strike,
+        underline2=style.underline2,
+        frame=style.frame,
+        encircle=style.encircle,
+        overline=style.overline,
+        link=style.link,
+        meta=style.meta,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class DiffPalette:
+    add_fg: str
+    del_fg: str
+    add_bg: str
+    del_bg: str
+    add_emph: str
+    del_emph: str
+    hunk_style: str
+    syntax_theme: str
+
+
+DARK_DIFF = DiffPalette(
+    add_fg="#7fb685",
+    del_fg="#f87171",
+    add_bg="on #102317",
+    del_bg="on #2b1719",
+    add_emph="on #1f3d27",
+    del_emph="on #4a2024",
+    hunk_style="italic #67e8f9 on #10202a",
+    syntax_theme="github-dark",
+)
+
+LIGHT_DIFF = DiffPalette(
+    add_fg="#166534",
+    del_fg="#991b1b",
+    add_bg="on #ecfdf3",
+    del_bg="on #fff1f2",
+    add_emph="on #bbf7d0",
+    del_emph="on #fecdd3",
+    hunk_style="italic #0369a1 on #e0f2fe",
+    syntax_theme="xcode",
+)
 
 
 def blame_author_width(blame: dict[int, BlameLine] | None) -> int:
@@ -56,15 +109,23 @@ class DiffRenderer:
     is prefixed with a JetBrains-style annotation gutter.
     """
 
-    def __init__(self, path: str, blame: dict[int, BlameLine] | None = None) -> None:
+    def __init__(
+        self, path: str, blame: dict[int, BlameLine] | None = None, *, dark: bool = True
+    ) -> None:
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
+        self._palette = DARK_DIFF if dark else LIGHT_DIFF
         self._syntax: Syntax | None = None
         try:
             lexer = Syntax.guess_lexer(path, code="")
             if lexer and lexer not in ("default", "text"):
-                self._syntax = Syntax("", lexer, background_color="default")
+                self._syntax = Syntax(
+                    "",
+                    lexer,
+                    theme=self._palette.syntax_theme,
+                    background_color="default",
+                )
         except Exception:
             self._syntax = None
 
@@ -78,7 +139,7 @@ class DiffRenderer:
     def unified(self, diff: FileDiff) -> list[Text]:
         out: list[Text] = []
         for hunk in diff.hunks:
-            out.append(Text(hunk.header, style=HUNK_STYLE))
+            out.append(Text(hunk.header, style=self._palette.hunk_style))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):
                     emphasis = self._emphasis(segment)
@@ -100,11 +161,11 @@ class DiffRenderer:
         rendered.append(f"{old} {new} ", style="dim")
         code = self._code(line.text)
         if line.kind == "add":
-            rendered.append("+ ", style=f"{ADD_FG} {ADD_BG}")
-            self._decorate(code, ADD_BG, ADD_EMPH, spans)
+            rendered.append("+ ", style=f"{self._palette.add_fg} {self._palette.add_bg}")
+            self._decorate(code, self._palette.add_bg, self._palette.add_emph, spans)
         elif line.kind == "del":
-            rendered.append("- ", style=f"{DEL_FG} {DEL_BG}")
-            self._decorate(code, DEL_BG, DEL_EMPH, spans)
+            rendered.append("- ", style=f"{self._palette.del_fg} {self._palette.del_bg}")
+            self._decorate(code, self._palette.del_bg, self._palette.del_emph, spans)
         else:
             rendered.append("  ")
         rendered.append_text(code)
@@ -117,7 +178,7 @@ class DiffRenderer:
         column = max(24, (width - 3 - annotation_width) // 2)
         out: list[Text] = []
         for hunk in diff.hunks:
-            out.append(Text(hunk.header, style=HUNK_STYLE))
+            out.append(Text(hunk.header, style=self._palette.hunk_style))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):
                     emphasis = self._emphasis(segment)
@@ -156,11 +217,23 @@ class DiffRenderer:
         code = self._code(line.text)
         background = ""
         if line.kind == "del" and side == "left":
-            background = DEL_BG
-            self._decorate(code, DEL_BG, DEL_EMPH, emphasis.get(id(line), []))
+            background = self._palette.del_bg
+            line_spans = emphasis.get(id(line), [])
+            self._decorate(
+                code,
+                self._palette.del_bg,
+                self._palette.del_emph,
+                line_spans,
+            )
         elif line.kind == "add" and side == "right":
-            background = ADD_BG
-            self._decorate(code, ADD_BG, ADD_EMPH, emphasis.get(id(line), []))
+            background = self._palette.add_bg
+            line_spans = emphasis.get(id(line), [])
+            self._decorate(
+                code,
+                self._palette.add_bg,
+                self._palette.add_emph,
+                line_spans,
+            )
         code.truncate(content_width, overflow="ellipsis")
         if len(code.plain) < content_width:
             code.append(" " * (content_width - len(code.plain)), style=background)
@@ -197,6 +270,11 @@ class DiffRenderer:
             return Text(text)
         if highlighted.plain.endswith("\n"):
             highlighted.right_crop(1)
+        highlighted.style = without_background(highlighted.style)
+        highlighted.spans = [
+            Span(span.start, span.end, without_background(span.style))
+            for span in highlighted.spans
+        ]
         return highlighted
 
     @staticmethod

@@ -20,6 +20,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
 from grove.config import GroveConfig
+from grove.ui import theme
 
 _DOCS_URLS = {
     "install": "https://ollama.com/download",
@@ -151,9 +152,9 @@ class AIView(Vertical):
         if not detail:
             self.set_status("… Checking Ollama", "dim")
         elif self.app.ai_available:
-            self.set_status(f"● {detail}", "#98c379")
+            self.set_status(f"● {detail}", theme.GREEN)
         else:
-            self.set_status(f"● {detail}", "#e06c75")
+            self.set_status(f"● {detail}", theme.RED)
 
     def set_status(self, text: str, color: str = "") -> None:
         from rich.text import Text

@@ -15,6 +15,7 @@ from textual.widgets import Input, Tree
 
 from grove.git.models import Ref
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 
 
 def group_by_prefix(refs: list[Ref]) -> dict:
@@ -136,15 +137,18 @@ class BranchTreePanel(Vertical):
         tree.clear()
         needle = needle.strip().lower()
         current = self._current_branch()
-        head_label = Text("HEAD → ")
-        head_label.append(current or "detached", style="bold #56b6c2")
+        head_label = Text("HEAD  ", style="dim")
+        head_label.append("→ ", style="dim")
+        head_label.append(current or "detached", style=f"bold {theme.BLUE}")
         tree.root.add_leaf(head_label, data="HEAD")
         sections = [("Local", "local"), ("Remote", "remote"), ("Tags", "tag")]
         for label, kind in sections:
             refs = [r for r in self._refs if r.kind == kind and needle in r.name.lower()]
             if not refs:
                 continue
-            section = tree.root.add(label, expand=bool(needle) or kind == "local")
+            section = tree.root.add(
+                self._section_label(label, len(refs)), expand=bool(needle) or kind == "local"
+            )
             self._add_group(section, group_by_prefix(refs), expand=bool(needle))
         tree.root.expand()
         if expanded:
@@ -154,20 +158,41 @@ class BranchTreePanel(Vertical):
         folders = sorted(k for k, v in group.items() if isinstance(v, dict))
         leaves = sorted(k for k, v in group.items() if not isinstance(v, dict))
         for name in folders:
-            child = node.add(name, expand=expand)
+            child = node.add(self._folder_label(name), expand=expand)
             self._add_group(child, group[name], expand=expand)
         for name in leaves:
             ref: Ref = group[name]
+            node.add_leaf(self._ref_label(name, ref), data=ref.name)
+
+    def _section_label(self, label: str, count: int) -> Text:
+        text = Text(label.upper(), style="bold dim")
+        text.append(f"  {count}", style="dim")
+        return text
+
+    def _folder_label(self, name: str) -> Text:
+        text = Text(name, style="dim")
+        text.append("/", style="dim")
+        return text
+
+    def _ref_label(self, name: str, ref: Ref) -> Text:
+        if ref.is_head:
+            label = Text("✓ ", style=f"bold {theme.GREEN}")
+            label.append(name, style="bold")
+            label.append("  current", style="dim")
+        elif ref.kind == "remote":
+            label = Text(name, style="dim")
+        elif ref.kind == "tag":
+            label = Text("# ", style=theme.YELLOW)
+            label.append(name)
+        else:
             label = Text(name)
-            if ref.is_head:
-                label.append(" ✦")
-            if ref.ahead:
-                label.append(f" ↑{ref.ahead}", style="#98c379")
-            if ref.behind:
-                label.append(f" ↓{ref.behind}", style="#e06c75")
-            if ref.upstream_gone:
-                label.append(" ⚠gone", style="dim #d19a66")
-            node.add_leaf(label, data=ref.name)
+        if ref.ahead:
+            label.append(f"  ↑{ref.ahead}", style=theme.GREEN)
+        if ref.behind:
+            label.append(f"  ↓{ref.behind}", style=theme.RED)
+        if ref.upstream_gone:
+            label.append("  gone", style=theme.YELLOW)
+        return label
 
     def on_input_changed(self, event: Input.Changed) -> None:
         self._rebuild(event.value)

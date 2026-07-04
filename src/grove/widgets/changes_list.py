@@ -14,21 +14,20 @@ from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
-
-
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 from grove.widgets.ai_progress import AIProgress
 from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.commit_panel import CommitPanel
 
 STATUS_STYLES = {
-    "A": "#98c379",
-    "M": "#61afef",
+    "A": theme.GREEN,
+    "M": theme.BLUE,
     "D": "dim strike",
-    "R": "#56b6c2",
-    "?": "#d19a66",
-    "U": "#e06c75",
+    "R": theme.CYAN,
+    "?": theme.YELLOW,
+    "U": theme.RED,
 }
 
 # status → legend word, in display order; each word renders in its own color
@@ -45,7 +44,7 @@ LEGEND_STATUSES = [
 def legend_text() -> Text:
     """Two-line key for the file list: what the colors mean, what a mark means."""
     text = Text()
-    text.append("● ", style="#98c379")
+    text.append("● ", style=theme.PRIMARY)
     text.append("in commit/stash · space (un)selects\n", style="dim")
     for index, (status, word) in enumerate(LEGEND_STATUSES):
         if index:
@@ -56,7 +55,7 @@ def legend_text() -> Text:
 
 def render_change(change: WorkingChange, selected: bool = False) -> Text:
     path = PurePosixPath(change.path)
-    text = Text("● " if selected else "  ", style="#98c379")
+    text = Text("● " if selected else "  ", style=theme.PRIMARY)
     text.append(path.name, style=STATUS_STYLES.get(change.status, ""))
     parent = str(path.parent)
     if parent != ".":

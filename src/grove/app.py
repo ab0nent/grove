@@ -14,6 +14,12 @@ from textual.widgets import Static, TabbedContent, TabPane
 from grove.ai import AIService
 from grove.config import GroveConfig
 from grove.git.service import GitError, GitService
+from grove.ui.theme import (
+    GROVE_DARK_THEME_NAME,
+    GROVE_LIGHT_THEME_NAME,
+    GROVE_THEME_NAMES,
+    GROVE_THEMES,
+)
 from grove.views.ai_view import AIView
 from grove.views.changes_view import ChangesView
 from grove.views.explorer_view import ExplorerView
@@ -31,6 +37,28 @@ class GroveApp(App):
     CSS = """
     Screen {
         layers: base overlay;
+        background: $background;
+        color: $text;
+    }
+    TabbedContent {
+        background: $background;
+    }
+    TabbedContent Tab {
+        color: $text-muted;
+        background: $background;
+    }
+    TabbedContent Tab:hover {
+        color: $text;
+        background: $panel;
+    }
+    TabbedContent Tab.-active {
+        color: $text;
+        text-style: bold;
+        background: $surface;
+    }
+    TabPane {
+        padding: 0;
+        background: $background;
     }
     #quit-corner {
         layer: overlay;
@@ -38,6 +66,7 @@ class GroveApp(App):
         width: auto;
         height: 1;
         color: $text-muted;
+        background: $background;
     }
     #quit-corner:hover {
         color: $text;
@@ -45,85 +74,165 @@ class GroveApp(App):
     BranchTreePanel {
         width: 24%;
         min-width: 24;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     #branch-filter, #log-search {
         border: none;
         height: 1;
         margin: 0 1;
-        background: $surface;
+        color: $text;
+        background: $panel;
+    }
+    #branch-filter > .input--placeholder, #log-search > .input--placeholder {
+        color: $text-muted;
+    }
+    #branch-filter > .input--cursor, #log-search > .input--cursor {
+        background: $primary;
+        color: $background;
+    }
+    #branch-filter > .input--selection, #log-search > .input--selection {
+        background: $primary;
+        color: $text;
+    }
+    #branch-filter:focus, #log-search:focus {
+        background: $panel;
     }
     CommitGraphPanel {
         width: 46%;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     CommitGraphPanel DataTable {
         height: 100%;
         scrollbar-size-vertical: 1;
+        background: $surface;
+        color: $text;
+    }
+    CommitGraphPanel DataTable > .datatable--header {
+        background: $panel;
+        color: $text-muted;
+        text-style: bold;
+    }
+    CommitGraphPanel DataTable > .datatable--cursor {
+        background: $primary;
+        color: $text;
+    }
+    CommitGraphPanel DataTable > .datatable--hover {
+        background: $panel;
+    }
+    CommitGraphPanel DataTable > .datatable--even-row {
+        background: $panel 35%;
     }
     CommitDetailsPanel {
         width: 30%;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     #files-tree {
         height: 60%;
-        border-bottom: solid $primary 30%;
+        background: $surface;
+        border-bottom: solid $border;
     }
     #commit-meta-scroll {
         height: 1fr;  /* shrinks when the AI summary card opens below it */
         padding: 0 1;
+        background: $surface;
     }
     Tree {
         scrollbar-size-vertical: 1;
+        background: $surface;
+        color: $text;
+    }
+    Tree > .tree--guides {
+        color: $border;
+    }
+    Tree > .tree--guides-hover {
+        color: $text-muted;
+    }
+    Tree > .tree--highlight-line {
+        background: $panel;
+    }
+    Tree > .tree--cursor {
+        background: $panel;
+        color: $text;
+        text-style: none;
+    }
+    Tree:focus {
+        background: $surface;
+    }
+    Tree:focus > .tree--cursor {
+        background: $primary;
+        color: $text;
+        text-style: bold;
     }
     ChangesListPanel {
         width: 32%;
         min-width: 28;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     ChangesListPanel DataTable {
         height: 1fr;
         scrollbar-size-vertical: 1;
+        background: $surface;
+        color: $text;
+    }
+    ChangesListPanel DataTable > .datatable--cursor {
+        background: $primary;
+        color: $text;
+    }
+    ChangesListPanel DataTable > .datatable--hover {
+        background: $panel;
+    }
+    ChangesListPanel DataTable > .datatable--even-row {
+        background: $panel 35%;
     }
     #changes-legend {
         height: auto;
         padding: 0 1;
-        border-top: solid $primary 30%;
+        background: $surface;
+        border-top: solid $border;
         border-title-color: $text-muted;
     }
     DiffPanel {
         width: 68%;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     DiffPanel RichLog {
         height: 100%;
         scrollbar-size-vertical: 1;
         scrollbar-size-horizontal: 1;
-        background: $surface;
+        background: $background;
+        color: $text;
     }
     #stash-list {
         width: 55%;
         height: 100%;
         scrollbar-size-vertical: 1;
+        background: $surface;
     }
     #stash-files-side {
         width: 45%;
-        border-left: solid $primary 30%;
+        background: $surface;
+        border-left: solid $border;
     }
     #stash-files-header {
         height: 1;
         padding: 0 1;
         color: $text-muted;
-        background: $boost;
+        background: $panel;
     }
     #stash-files {
         height: 1fr;
         scrollbar-size-vertical: 1;
+        background: $surface;
     }
     #ai-form {
         width: 72;
@@ -131,7 +240,8 @@ class GroveApp(App):
         height: auto;
         margin: 1 2;
         padding: 1 2;
-        border: round $primary 60%;
+        background: $surface;
+        border: solid $border;
         border-title-color: $text;
     }
     #ai-help {
@@ -148,7 +258,8 @@ class GroveApp(App):
         color: $text-muted;
     }
     #ai-form Input {
-        background: $boost;
+        color: $text;
+        background: $panel;
     }
     #ai-address-row {
         height: auto;
@@ -174,15 +285,33 @@ class GroveApp(App):
         height: 1fr;
         content-align: center middle;
         color: $text-muted;
+        background: $background;
     }
-    #explorer-tree {
+    #explorer-panel {
         width: 32%;
         min-width: 28;
-        border: round $primary 60%;
+        height: 1fr;
+        background: $surface;
+        border: solid $border;
+    }
+    #explorer-title {
+        height: 1;
+        padding: 0 1;
+        background: $surface;
+        color: $text;
+        text-style: bold;
+    }
+    #explorer-tree {
+        width: 100%;
+        height: 1fr;
+        background: $surface;
+        border: none;
         border-title-color: $text;
+        scrollbar-size: 0 0;
     }
     #editor-side {
         width: 68%;
+        background: $background;
     }
     #editor-tab-controls {
         /* overlay: sits on the right end of the subtab strip row without
@@ -192,16 +321,19 @@ class GroveApp(App):
         width: auto;
         height: 1;
         color: $text-muted;
+        background: $background;
     }
     #editor-tab-controls:hover {
         color: $text;
     }
     #editor-tabs TabPane {
         padding: 0;
+        background: $background;
     }
     EditorPanel {
         height: 1fr;
-        border: round $primary 60%;
+        background: $surface;
+        border: round $border;
         border-title-color: $text;
         border-subtitle-color: $warning;
     }
@@ -210,12 +342,15 @@ class GroveApp(App):
         height: 1fr;
         scrollbar-size-vertical: 1;
         scrollbar-size-horizontal: 1;
+        background: $background;
+        color: $text;
     }
     #editor-placeholder {
         width: 1fr;
         height: 1fr;
         content-align: center middle;
         color: $text-muted;
+        background: $background;
     }
     """
 
@@ -232,6 +367,8 @@ class GroveApp(App):
                 tooltip="Terminal — shell sessions in tabs, started in the repository root"),
         Binding("6", "show_tab('tab-explorer')", "Explorer",
                 tooltip="Explorer — browse the work tree and edit files"),
+        Binding("ctrl+shift+l", "toggle_theme", "Theme",
+                tooltip="Switch between Grove's dark and light themes"),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
         # shadow Textual's built-in priority ctrl+q (plain quit): quitting is
@@ -242,6 +379,9 @@ class GroveApp(App):
 
     def __init__(self, repo_path: Path) -> None:
         super().__init__()
+        for theme in GROVE_THEMES:
+            self.register_theme(theme)
+        self._keep_only_grove_themes()
         self.repo_path = repo_path
         self.git = GitService(repo_path)
         self.sub_title = str(repo_path)
@@ -249,6 +389,7 @@ class GroveApp(App):
         self._worktree_state: str | None = None
         # AI (Ollama) integration — opt-in, gated on a passing health check
         self.config = GroveConfig.load()
+        self.theme = self._valid_theme(self.config.theme)
         self.ai = AIService(self.config)
         self.ai_available = False
         self.ai_health_detail = ""
@@ -352,6 +493,26 @@ class GroveApp(App):
         self.query_one(ExplorerView).flush_all()
         self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
+    def _valid_theme(self, name: str) -> str:
+        return name if name in GROVE_THEME_NAMES else GROVE_DARK_THEME_NAME
+
+    def _keep_only_grove_themes(self) -> None:
+        for theme_name in tuple(self.available_themes):
+            if theme_name not in GROVE_THEME_NAMES:
+                self.unregister_theme(theme_name)
+
+    def action_toggle_theme(self) -> None:
+        next_theme = (
+            GROVE_LIGHT_THEME_NAME
+            if self.theme == GROVE_DARK_THEME_NAME
+            else GROVE_DARK_THEME_NAME
+        )
+        self.theme = next_theme
+        self.config.theme = next_theme
+        self.config.save()
+        label = "Light" if next_theme == GROVE_LIGHT_THEME_NAME else "Dark"
+        self.notify(f"{label} theme", timeout=2)
+
     def action_show_tab(self, pane_id: str) -> None:
         tabs = self.query_one(TabbedContent)
         tabs.active = pane_id
@@ -388,7 +549,9 @@ class GroveApp(App):
                 break
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("show_tab", "confirm_quit") and isinstance(self.focused, Terminal):
+        if action in ("show_tab", "confirm_quit", "toggle_theme") and isinstance(
+            self.focused, Terminal
+        ):
             # with a shell focused these keys are typed into the shell, so the
             # footer must not advertise them (ctrl+o leaves the shell first)
             return None

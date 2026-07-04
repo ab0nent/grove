@@ -18,6 +18,7 @@ from textual.widgets import DataTable, Static
 
 from grove.git.models import FileChange, StashEntry
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 from grove.widgets.ai_summary_card import AISummaryCard
 from grove.widgets.compare_screen import RangeDiffScreen, render_file
 from grove.widgets.confirm_modal import ConfirmModal
@@ -123,7 +124,7 @@ class StashView(Horizontal):
         )
 
     def _render_row(self, change: FileChange) -> Text:
-        text = Text("● " if change.path in self._selected_files else "  ", style="#98c379")
+        text = Text("● " if change.path in self._selected_files else "  ", style=theme.PRIMARY)
         text.append_text(render_file(change))
         return text
 

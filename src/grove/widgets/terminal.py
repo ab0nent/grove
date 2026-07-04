@@ -56,6 +56,7 @@ _COLORS: dict[str, str | None] = {
 }
 
 _HEX_DIGITS = set("0123456789abcdefABCDEF")
+EMPTY_STYLE = Style()
 
 
 def _color(name: str) -> str | None:
@@ -181,7 +182,7 @@ class Terminal(Widget, can_focus=True):
         width = self.size.width
         session = self._session
         if session is None or y >= session.screen.lines:
-            return Strip.blank(width)
+            return Strip.blank(width, EMPTY_STYLE)
         screen = session.screen
         row = screen.buffer[y]
         cursor = screen.cursor
@@ -206,7 +207,7 @@ class Terminal(Widget, can_focus=True):
             run.append(char.data)
         if run:
             segments.append(Segment("".join(run), run_style))
-        return Strip(segments).adjust_cell_length(width)
+        return Strip(segments).adjust_cell_length(width, EMPTY_STYLE)
 
 
 class SessionNameModal(ModalScreen[str | None]):

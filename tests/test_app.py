@@ -5,6 +5,7 @@ import subprocess
 from textual.widgets import DataTable, Static, TabbedContent, Tree
 
 from grove.app import GroveApp
+from grove.config import GroveConfig
 from grove.widgets.branch_tree import BranchTreePanel
 from grove.widgets.commit_details import CommitDetailsPanel
 from grove.widgets.commit_graph import CommitGraphPanel
@@ -34,11 +35,12 @@ async def test_log_view_populates(repo):
         # branch tree contains grouped local branches and tags
         tree = app.query_one(BranchTreePanel).query_one(Tree)
         labels = collect_labels(tree.root)
-        assert "HEAD → main" in labels  # current branch surfaced on the HEAD leaf
+        assert "HEAD  → main" in labels  # current branch surfaced on the HEAD leaf
         panel = app.query_one(BranchTreePanel)
         assert str(panel.border_title) == "Branches"
-        assert "Local" in labels and "Remote" not in labels  # no remotes in fixture
-        assert "feature" in labels  # grouping folder for feature/x
+        assert any(label.startswith("LOCAL") for label in labels)
+        assert not any(label.startswith("REMOTE") for label in labels)  # no remotes in fixture
+        assert "feature/" in labels  # grouping folder for feature/x
 
 
 def collect_labels(node, out=None):
@@ -153,6 +155,21 @@ async def test_details_show_head_arrow_when_current_branch_shares_commit(repo):
         assert "HEAD -> DD/test-branch-1" in meta
         assert "HEAD, DD/test-branch-1" not in meta
         assert "main" in meta
+
+
+async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    GroveConfig(theme="textual-dark").save()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        assert set(app.available_themes) == {"grove-zinc-dark", "grove-zinc-light"}
+        assert app.theme == "grove-zinc-dark"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+        assert app.theme == "grove-zinc-light"
+        assert GroveConfig.load().theme == "grove-zinc-light"
 
 
 async def test_quit_asks_for_confirmation(repo):
