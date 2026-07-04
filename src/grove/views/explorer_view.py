@@ -53,10 +53,12 @@ from textual.widgets import (
     TabPane,
     Tabs,
     TextArea,
+    Tree,
 )
 from textual.widgets.text_area import LanguageDoesNotExist
 
 from grove.widgets.confirm_modal import ConfirmModal
+from grove.widgets.file_icons import file_icon, folder_icons
 from grove.widgets.footer import GroveFooter
 
 # TextArea language per file suffix — only ever applied when the language is
@@ -92,6 +94,16 @@ _LANGUAGES = {
 # refuse to open files past this size — a TUI editor is for source files,
 # and a runaway buffer would freeze the whole app
 _MAX_FILE_BYTES = 1_000_000
+
+
+def _dir_has_content(path: Path) -> bool:
+    """Whether a directory has any entries at all. An unreadable directory
+    counts as non-empty (contents unknown), so only a provably empty folder
+    ever gets the tree's ``(empty)`` marker."""
+    try:
+        return next(path.iterdir(), None) is not None
+    except OSError:
+        return True
 
 
 class FileNameModal(ModalScreen[str | None]):
@@ -193,6 +205,31 @@ class WorkTree(DirectoryTree):
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
         return [path for path in paths if path.name != ".git"]
 
+    def render_label(self, node, base_style, style):
+        # per-file-type icons (file_icons.py): emoji by default, Nerd Font
+        # glyphs with colors behind the config flag. The base renderer reads
+        # the ICON_* class attributes off self, so setting them as instance
+        # attributes just before delegating swaps the icon for exactly this
+        # node while keeping all of the base label styling.
+        entry = node.data
+        color: str | None = None
+        empty = False
+        if entry is not None:
+            nerd = self.app.config.nerd_font_icons
+            if node.allow_expand:
+                empty = not _dir_has_content(entry.path)
+                self.ICON_NODE, self.ICON_NODE_EXPANDED = folder_icons(nerd=nerd, empty=empty)
+            else:
+                self.ICON_FILE, color = file_icon(entry.path.name, nerd=nerd)
+        text = super().render_label(node, base_style, style)
+        if color is not None and self.is_mounted:  # unmounted: no icon prefix yet
+            text.stylize(color, 0, len(self.ICON_FILE.rstrip()))
+        if empty:
+            # a collapsed folder gives no other clue whether expanding it
+            # would show anything (Nerd Font mode also outlines the icon)
+            text.append(" (empty)", "dim")
+        return text
+
     def _on_click(self, event) -> None:
         # runs alongside Tree's own _on_click (every MRO handler is
         # dispatched), which does the actual selecting — this only remembers
@@ -227,6 +264,13 @@ class WorkTree(DirectoryTree):
             if path is None or path == Path(self.path):
                 return None
         return True
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        # the m/x gate above follows the cursor, but check_action results are
+        # only re-evaluated on an explicit refresh — without this the footer
+        # keeps the key set computed at focus time (e.g. rename/delete stay
+        # hidden after moving off the root, or visible after moving onto it)
+        self.screen.refresh_bindings()
 
 
 class _TabControls(Static):

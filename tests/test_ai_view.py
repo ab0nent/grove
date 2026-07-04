@@ -96,6 +96,19 @@ async def test_apply_button_applies_like_submit(repo, monkeypatch, tmp_path):
         assert GroveConfig.load().ollama_url == "http://127.0.0.1:11434"  # persisted
 
 
+async def test_apply_preserves_non_ai_settings(repo, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    GroveConfig(nerd_font_icons=True).save()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.press("4")
+        await pilot.pause()
+        app.query_one("#ai-apply", Button).press()
+        await pilot.pause()
+        # the AI form only owns the AI fields — applying it must not reset others
+        assert GroveConfig.load().nerd_font_icons is True
+
+
 async def test_docs_links_open_browser(repo, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     opened: list[str] = []

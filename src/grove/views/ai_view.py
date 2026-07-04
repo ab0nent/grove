@@ -13,6 +13,8 @@ elsewhere in the app.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Checkbox, Input, Select, Static
@@ -104,7 +106,11 @@ class AIView(Vertical):
 
     def _apply(self) -> None:
         model = self.query_one("#ollama-model", Select).value
-        config = GroveConfig(
+        # replace(), not GroveConfig(): this form only owns the AI fields, and
+        # rebuilding from scratch would silently reset every other setting
+        # (e.g. nerd_font_icons) to its default on save
+        config = replace(
+            self.app.config,
             ai_enabled=self.query_one("#ollama-enabled", Checkbox).value,
             ollama_url=self.query_one("#ollama-url", Input).value.strip() or GroveConfig.ollama_url,
             ollama_model=model if isinstance(model, str) and model else GroveConfig.ollama_model,

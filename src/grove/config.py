@@ -1,8 +1,9 @@
 """Persisted user settings for Grove.
 
-The only settings today are the AI (Ollama) integration. This is a pure module —
-no Textual imports — so it can be loaded before the app starts and unit-tested in
-isolation. Settings live in a small JSON file under the XDG config directory.
+The settings today are the AI (Ollama) integration and the Explorer tree's icon
+style. This is a pure module — no Textual imports — so it can be loaded before
+the app starts and unit-tested in isolation. Settings live in a small JSON file
+under the XDG config directory.
 """
 
 from __future__ import annotations
@@ -29,6 +30,11 @@ class GroveConfig:
     ai_enabled: bool = False
     ollama_url: str = DEFAULT_OLLAMA_URL
     ollama_model: str = DEFAULT_OLLAMA_MODEL
+    # Explorer tree icons: Nerd Font glyphs with per-type colors instead of the
+    # default emoji. Off by default because the glyphs only render when the
+    # terminal uses a Nerd Font-patched font. No UI toggle — set it in the
+    # config file; it is read at startup.
+    nerd_font_icons: bool = False
 
     @classmethod
     def load(cls) -> GroveConfig:

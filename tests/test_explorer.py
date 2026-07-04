@@ -453,3 +453,68 @@ async def test_subtab_keys_only_active_on_the_strip(repo):
         await pilot.press("enter")  # from the strip into the editor
         await pilot.pause(0.1)
         assert app.focused is area_of(view.active_editor)
+
+
+async def test_tree_icons_follow_file_type_and_config_flag(repo):
+    from rich.style import Style
+
+    (repo / "script.py").write_text("pass\n")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "mod.py").write_text("pass\n")
+    (repo / "hollow").mkdir()
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        tree = view.query_one(WorkTree)
+        for _ in range(50):
+            if tree.root.children:
+                break
+            await pilot.pause(0.05)
+
+        def node_for(name):
+            return next(n for n in tree.root.children if n.data.path.name == name)
+
+        # default: per-type emoji, no color styling of the icon
+        assert tree.render_label(node_for("script.py"), Style(), Style()).plain.startswith("🐍")
+        assert tree.render_label(node_for("a.txt"), Style(), Style()).plain.startswith("📄")
+        assert tree.render_label(node_for("pkg"), Style(), Style()).plain.startswith("📁")
+
+        # a provably empty folder is marked; folders with content are not
+        assert tree.render_label(node_for("hollow"), Style(), Style()).plain.endswith("(empty)")
+        assert not tree.render_label(node_for("pkg"), Style(), Style()).plain.endswith("(empty)")
+
+        # the config flag switches to Nerd Font glyphs with per-type colors
+        app.config.nerd_font_icons = True
+        label = tree.render_label(node_for("script.py"), Style(), Style())
+        assert label.plain.startswith("\ue73c")
+        assert any("#ffbc03" in str(span.style) for span in label.spans)
+        assert tree.render_label(node_for("pkg"), Style(), Style()).plain.startswith("\uf07b")
+        # ...where an empty folder also gets the outline glyph
+        label = tree.render_label(node_for("hollow"), Style(), Style())
+        assert label.plain.startswith("\uf114")
+        assert label.plain.endswith("(empty)")
+
+
+async def test_footer_rename_delete_follow_the_tree_cursor(repo):
+    from textual.widgets._footer import FooterKey
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await open_explorer(app, pilot)
+
+        def footer_actions():
+            return {key.action for key in app.query(FooterKey)}
+
+        # the cursor starts on the repo root, which can't be renamed/deleted
+        assert "rename_entry" not in footer_actions()
+        assert "delete_entry" not in footer_actions()
+
+        await pilot.press("down")  # onto the first real entry
+        await pilot.pause(0.1)
+        assert "rename_entry" in footer_actions()
+        assert "delete_entry" in footer_actions()
+
+        await pilot.press("up")  # back to the root — the keys hide again
+        await pilot.pause(0.1)
+        assert "rename_entry" not in footer_actions()
+        assert "delete_entry" not in footer_actions()

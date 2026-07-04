@@ -252,6 +252,18 @@ line numbers, syntax-highlights common languages by file extension, and
 preserves the file's newline style; binary, non-UTF-8, and very large files
 are refused with a notification.
 
+Tree icons follow the file type — 🐍 Python, 📝 Markdown, 🔧 config files,
+🙈 git files, 📖 READMEs, and so on — and a provably empty folder is marked
+with a dim `(empty)` suffix, so a collapsed folder tells you whether expanding
+it will show anything. The icons are emoji by default, which render in any
+terminal. If your terminal uses a [Nerd Font](https://www.nerdfonts.com/)-patched
+font, set `"nerd_font_icons": true` in `~/.config/grove/config.json` (or
+`$XDG_CONFIG_HOME/grove/config.json`) to get devicon-style glyphs with
+per-type colors instead, like `eza --icons` or an IDE's project tree — there,
+empty folders also get outline glyphs. The flag is read at startup; without a
+Nerd Font those glyphs render as empty boxes, which is why emoji stay the
+default.
+
 The tree manages files too: `n` creates a file in the selected directory
 (subdirectories in the typed name are created as needed, and the new file
 opens in its own subtab right away), `d` creates a folder the same way (git only

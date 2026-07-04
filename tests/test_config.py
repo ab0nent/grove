@@ -9,16 +9,19 @@ def test_defaults_when_missing(monkeypatch, tmp_path):
     assert config.ai_enabled is False
     assert config.ollama_url == DEFAULT_OLLAMA_URL
     assert config.ollama_model == DEFAULT_OLLAMA_MODEL
+    assert config.nerd_font_icons is False
 
 
 def test_save_load_round_trip(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    GroveConfig(ai_enabled=True, ollama_url="http://host:1234", ollama_model="llama3.2:3b").save()
+    GroveConfig(ai_enabled=True, ollama_url="http://host:1234", ollama_model="llama3.2:3b",
+                nerd_font_icons=True).save()
     assert config_path() == tmp_path / "grove" / "config.json"
     loaded = GroveConfig.load()
     assert loaded.ai_enabled is True
     assert loaded.ollama_url == "http://host:1234"
     assert loaded.ollama_model == "llama3.2:3b"
+    assert loaded.nerd_font_icons is True
 
 
 def test_bad_json_falls_back_to_defaults(monkeypatch, tmp_path):
