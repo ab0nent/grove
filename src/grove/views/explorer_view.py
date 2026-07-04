@@ -34,6 +34,7 @@ behind a ``ConfirmModal``.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Iterable
 
@@ -260,6 +261,38 @@ class WorkTree(DirectoryTree):
     def action_delete_entry(self) -> None:
         self.query_ancestor(ExplorerView).delete_entry(self.cursor_path)
 
+    @work
+    async def reveal(self, path: Path) -> None:
+        """Expand the tree down to *path*, move the cursor onto it, and focus
+        the tree — the locate control. Directory contents load lazily on a
+        queue, so each level is awaited before its child can be looked up."""
+        try:
+            parts = path.resolve().relative_to(Path(self.path).resolve()).parts
+        except ValueError:
+            return  # not under the work tree
+        node = self.root
+        for part in parts:
+            if node.data is None or not node.allow_expand:
+                return
+            try:
+                # the timeout covers an auto-refresh reload orphaning the
+                # load queue mid-reveal — bail out rather than hang
+                async with asyncio.timeout(2.0):
+                    await self._add_to_load_queue(node)
+            except TimeoutError:
+                return
+            node.expand()
+            child = next(
+                (c for c in node.children
+                 if c.data is not None and c.data.path.name == part),
+                None,
+            )
+            if child is None:
+                return  # gone from disk (deleted or renamed outside)
+            node = child
+        self.move_cursor(node)
+        self.focus()
+
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in ("rename_entry", "delete_entry"):
             path = self.cursor_path
@@ -284,13 +317,18 @@ class _TabControls(Static):
 
     def __init__(self) -> None:
         super().__init__(
+            "[@click=locate]⌖ locate[/]  "
             "[@click=close_tab]✕ close[/]  [@click=close_all]✕✕ close all[/] ",
             id="editor-tab-controls",
         )
         self.tooltip = (
-            "Close the active editor tab, or all of them — any pending edit "
-            "is saved first, so nothing is lost"
+            "Locate selects the active file in the project tree; close "
+            "closes the active editor tab, or all of them — any pending "
+            "edit is saved first, so nothing is lost"
         )
+
+    def action_locate(self) -> None:
+        self.query_ancestor(ExplorerView).locate_active()
 
     def action_close_tab(self) -> None:
         self.query_ancestor(ExplorerView).close_active()
@@ -439,6 +477,9 @@ class ExplorerView(Horizontal):
                 "edit first"),
         Binding("shift+x", "close_all_tabs", "Close all",
                 tooltip="Close all editor tabs, saving any pending edits first"),
+        Binding("l", "locate_file", "Locate",
+                tooltip="Select the active editor's file in the project tree, "
+                "expanding folders as needed"),
         Binding("enter", "focus_editor", "To editor",
                 tooltip="Move focus from the editor tab strip into the "
                 "selected file's editor"),
@@ -453,11 +494,9 @@ class ExplorerView(Horizontal):
     def compose(self) -> ComposeResult:
         tree = WorkTree(self.repo_path, id="explorer-tree")
         tree.border_title = "Project"
-        tree.tooltip = (
-            "The repository's work tree — double-click a file (or press enter) "
-            "to open it in the editor; n creates a file, d a folder, m renames, "
-            "x deletes"
-        )
+        # no tooltip, same as the TextAreas and the terminal: the pointer
+        # lives on this surface while browsing, so a tooltip keeps popping
+        # over the entries; the footer keys explain the actions instead
         yield tree
         with Vertical(id="editor-side"):
             yield _TabControls()
@@ -655,6 +694,16 @@ class ExplorerView(Horizontal):
         if editor is not None:
             editor.focus_editor()
 
+    def action_locate_file(self) -> None:
+        self.locate_active()
+
+    def locate_active(self) -> None:
+        """Select the active editor's file in the work tree — the ⌖ locate
+        control and the strip's l key, like the IDE's Select Opened File."""
+        editor = self.active_editor
+        if editor is not None:
+            self.query_one(WorkTree).reveal(editor.path)
+
     def refresh_tree(self) -> None:
         """Reload the work tree (expansion is preserved); the open editor
         buffers are deliberately left alone."""
@@ -673,7 +722,7 @@ class ExplorerView(Horizontal):
             self.focus_tree()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("close_tab", "close_all_tabs", "focus_editor"):
+        if action in ("close_tab", "close_all_tabs", "locate_file", "focus_editor"):
             # these keys belong to the subtab strip: elsewhere x/n mean
             # delete/new-file on the tree, and enter selects a tree node
             focused = self.screen.focused

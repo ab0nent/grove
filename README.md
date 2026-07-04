@@ -246,8 +246,10 @@ still saves immediately, though auto-save makes it redundant (it's kept for
 muscle memory and stays off the footer). Closing: `ctrl+w` closes the current
 subtab from inside the editor; from the subtab strip (click it, or arrow
 along it to preview open files) `x` closes the selected subtab, `shift+x`
-closes all, and `Enter` steps into the editor — the `✕ close` / `✕✕ close
-all` controls above the strip do the same with the mouse. The editor shows
+closes all, `l` locates the active file — selects it in the project tree,
+expanding folders as needed, like the IDE's Select Opened File — and `Enter`
+steps into the editor; the `⌖ locate` / `✕ close` / `✕✕ close all` controls
+above the strip do the same with the mouse. The editor shows
 line numbers, syntax-highlights common languages by file extension, and
 preserves the file's newline style; binary, non-UTF-8, and very large files
 are refused with a notification.

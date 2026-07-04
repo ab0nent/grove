@@ -541,3 +541,36 @@ async def test_double_click_opens_and_steps_into_editor(repo):
         assert subtab_count(view) == 2
         assert view.active_editor is editor_a
         assert app.focused is area_of(editor_a)
+
+
+async def test_locate_selects_active_file_in_tree(repo):
+    deep = repo / "sub" / "inner" / "deep.txt"
+    deep.parent.mkdir(parents=True)
+    deep.write_text("x\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        tree = view.query_one(WorkTree)
+        view.open_path(deep)
+        await wait_for_editor(view, pilot, deep)
+
+        async def cursor_lands():
+            for _ in range(50):
+                if tree.cursor_path == deep:
+                    return True
+                await pilot.pause(0.05)
+            return False
+
+        # l on the subtab strip: expands sub/inner, selects, focuses the tree
+        view.query_one("#editor-tabs Tabs").focus()
+        await pilot.pause(0.1)
+        await pilot.press("l")
+        assert await cursor_lands()
+        assert app.focused is tree
+
+        # the ⌖ locate mouse control does the same (a real click, so the
+        # @click action must resolve on the controls widget itself)
+        await pilot.press("up")  # move the cursor off the file first
+        assert tree.cursor_path != deep
+        await pilot.click("#editor-tab-controls", offset=(1, 0))
+        assert await cursor_lands()
