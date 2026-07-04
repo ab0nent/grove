@@ -51,6 +51,60 @@ async def test_open_edit_save_roundtrip(repo):
         assert (repo / "a.txt").read_text() == "Xone\nmore\n"
 
 
+async def test_click_previews_without_stealing_focus(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        tree = view.query_one(WorkTree)
+        view.select_path(repo / "a.txt", from_click=True)  # what a tree click does
+        await pilot.pause(0.1)
+        area = view.editor.query_one("#editor-area", TextArea)
+        assert area.text == "one\nmore\n"  # loaded on the right...
+        assert app.focused is tree        # ...but the tree keeps focus
+        view.select_path(repo / "b.txt", from_click=True)  # clicking around previews
+        await pilot.pause(0.1)
+        assert area.text == "two\n"
+        assert app.focused is tree
+        # clicking back on the already-open file leaves focus alone too — a
+        # click into the editor pane is what moves focus there
+        area.focus()
+        view.select_path(repo / "b.txt", from_click=True)
+        await pilot.pause(0.1)
+        assert app.focused is area  # unchanged by the tree click handler
+
+
+async def test_real_mouse_click_previews_end_to_end(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        tree = view.query_one(WorkTree)
+        for _ in range(50):
+            if tree.root.children:
+                break
+            await pilot.pause(0.05)
+        # rows: repo root, a.txt, b.txt (.git filtered out) — offset is
+        # widget-relative, so the border shifts every row down by one
+        await pilot.click(tree, offset=(8, 2))
+        await pilot.pause(0.2)
+        assert view.editor.path == repo / "a.txt"  # a real click loads the file...
+        assert app.focused is tree                  # ...and the tree keeps focus
+        # keyboard enter on the same node steps into the editor
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert app.focused is view.editor.query_one("#editor-area", TextArea)
+
+
+async def test_keyboard_enter_opens_and_focuses_editor(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.select_path(repo / "a.txt")  # what enter on the tree does
+        await pilot.pause(0.1)
+        area = view.editor.query_one("#editor-area", TextArea)
+        assert area.text == "one\nmore\n"
+        assert app.focused is area  # keyboard enter steps straight in
+
+
 async def test_edits_autosave_after_typing_stops(repo, monkeypatch):
     monkeypatch.setattr(EditorPanel, "AUTOSAVE_DELAY", 0.1)
     app = GroveApp(repo)

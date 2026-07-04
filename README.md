@@ -231,9 +231,11 @@ which now also covers `ctrl+q`).
 
 `6` opens the Explorer tab: the project's work tree as a file tree on the left
 (the `.git` directory is hidden) and an editor on the right, like an IDE.
-Selecting a file opens it in the editor and moves focus there — while editing,
-printable keys type into the file (so the tab and quit keys are just
-characters, exactly like the commit-message editor). Edits save themselves a
+Clicking a file loads it into the editor while focus stays on the tree, so
+clicking around previews files; `Enter` on a file (or a click into the editor
+pane) steps into the editor to start editing. While editing, printable keys type into
+the file (so the tab and quit keys are just characters, exactly like the
+commit-message editor). Edits save themselves a
 moment after you stop typing (the `● modified` badge in the border shows the
 brief in-between state), and any pending save is flushed when you leave the
 editor with `Escape` (focus returns to the tree, the file stays open), open

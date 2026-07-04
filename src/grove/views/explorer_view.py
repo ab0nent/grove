@@ -10,9 +10,11 @@ user's explicit prompt or confirmation, and none of it goes through
 in Local Changes through the auto-refresh poll, where they can be
 reviewed, committed, or rolled back like any other local change.
 
-Key model: selecting a file in the tree opens it in the editor and moves
-focus there; while editing, printable keys type into the file (so the app
-tab/quit keys are simply characters). Edits save themselves a moment
+Key model: clicking a file in the tree loads it into the editor while
+focus stays on the tree, so clicking around previews files; ``enter`` on
+a file (or a click into the editor pane) steps into the editor to edit.
+While editing, printable keys type into the file (so the app tab/quit
+keys are simply characters). Edits save themselves a moment
 after typing stops, and any pending save is flushed when leaving the
 editor (``escape``), opening another file, or quitting — ``ctrl+s`` still
 saves immediately. On the tree, ``n`` creates a file and ``d`` a folder
@@ -164,8 +166,22 @@ class WorkTree(DirectoryTree):
                 "(asks to confirm)"),
     ]
 
+    # whether the next selection event came from a mouse click (preview) as
+    # opposed to keyboard enter (open and edit) — Tree's messages don't say
+    _clicked = False
+
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
         return [path for path in paths if path.name != ".git"]
+
+    def _on_click(self, event) -> None:
+        # runs alongside Tree's own _on_click (every MRO handler is
+        # dispatched), which does the actual selecting — this only remembers
+        # that a click, not a key, produced the coming FileSelected
+        self._clicked = True
+
+    def consume_click(self) -> bool:
+        clicked, self._clicked = self._clicked, False
+        return clicked
 
     @property
     def cursor_path(self) -> Path | None:
@@ -242,7 +258,7 @@ class EditorPanel(Vertical):
 
     # ---- open / save -------------------------------------------------------------
 
-    def open_file(self, path: Path) -> bool:
+    def open_file(self, path: Path, *, focus: bool = True) -> bool:
         """Load a file into the editor; returns False (with a notification)
         for binary, non-UTF-8, oversized, or unreadable files."""
         try:
@@ -274,7 +290,8 @@ class EditorPanel(Vertical):
         self._show_editor(True)
         self._update_title()
         self.refresh_bindings()  # the ctrl+s footer key appears with a file open
-        editor.focus()
+        if focus:
+            editor.focus()
         return True
 
     def close_file(self) -> None:
@@ -366,7 +383,7 @@ class ExplorerView(Horizontal):
 
     def compose(self) -> ComposeResult:
         tree = WorkTree(self.repo_path, id="explorer-tree")
-        tree.border_title = "Work Tree"
+        tree.border_title = "Project"
         tree.tooltip = (
             "The repository's work tree — select a file to open it in the editor; "
             "n creates a file, d a folder, m renames, x deletes"
@@ -380,14 +397,33 @@ class ExplorerView(Horizontal):
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         event.stop()
-        self.open_path(event.path)
+        self.select_path(event.path, from_click=self.query_one(WorkTree).consume_click())
 
-    def open_path(self, path: Path) -> None:
+    def on_directory_tree_directory_selected(
+        self, event: DirectoryTree.DirectorySelected
+    ) -> None:
+        # a directory click must not leak its flag into the next keyboard enter
+        self.query_one(WorkTree).consume_click()
+
+    def select_path(self, path: Path, *, from_click: bool = False) -> None:
+        """Tree selection. A click previews: the file loads but focus stays
+        where the click put it (the tree). Keyboard enter opens and steps
+        into the editor."""
+        if from_click:
+            if self.editor.path != path:
+                self.open_path(path, focus=False)
+            return
+        if self.editor.path == path:
+            self.editor.focus_editor()
+        else:
+            self.open_path(path)
+
+    def open_path(self, path: Path, *, focus: bool = True) -> None:
         """Open a file in the editor, saving any pending edit to the previous
         one first — auto-save means switching files never loses anything."""
         if not self.editor.flush():
             return  # the pending save failed; don't drop the buffer on the floor
-        self.editor.open_file(path)
+        self.editor.open_file(path, focus=focus)
 
     def refresh_tree(self) -> None:
         """Reload the work tree (expansion is preserved); the open editor
