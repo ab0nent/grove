@@ -230,29 +230,38 @@ which now also covers `ctrl+q`).
 ## Explorer
 
 `6` opens the Explorer tab: the project's work tree as a file tree on the left
-(the `.git` directory is hidden) and an editor on the right, like an IDE.
-Clicking a file loads it into the editor while focus stays on the tree, so
-clicking around previews files; `Enter` on a file (or a click into the editor
-pane) steps into the editor to start editing. While editing, printable keys type into
-the file (so the tab and quit keys are just characters, exactly like the
-commit-message editor). Edits save themselves a
-moment after you stop typing (the `● modified` badge in the border shows the
-brief in-between state), and any pending save is flushed when you leave the
-editor with `Escape` (focus returns to the tree, the file stays open), open
-another file, or quit — so nothing is ever silently dropped; `ctrl+s` still
-saves immediately. The editor shows line numbers, syntax-highlights common
-languages by file extension, and preserves the file's newline style; binary,
-non-UTF-8, and very large files are refused with a notification.
+(the `.git` directory is hidden) and editor subtabs on the right, like an
+IDE's editor tabs. Each file opens in its own subtab; clicking a file opens it
+— or just activates its existing subtab, never a duplicate — while focus
+stays on the tree, so clicking around previews files. `Enter` on a file (or a
+click into the editor pane) steps into the editor to start editing. While
+editing, printable keys type into the file (so the tab and quit keys are just
+characters, exactly like the commit-message editor). Edits save themselves a
+moment after you stop typing (a `●` appears on the subtab and a `● modified`
+badge in the border during the brief in-between state), and any pending save
+is flushed when you leave the editor with `Escape` (focus returns to the
+tree, the file stays open), close a subtab, or quit — so nothing is ever
+silently dropped, and closing subtabs never needs a confirmation. `ctrl+s`
+still saves immediately, though auto-save makes it redundant (it's kept for
+muscle memory and stays off the footer). Closing: `ctrl+w` closes the current
+subtab from inside the editor; from the subtab strip (click it, or arrow
+along it to preview open files) `x` closes the selected subtab, `shift+x`
+closes all, and `Enter` steps into the editor — the `✕ close` / `✕✕ close
+all` controls above the strip do the same with the mouse. The editor shows
+line numbers, syntax-highlights common languages by file extension, and
+preserves the file's newline style; binary, non-UTF-8, and very large files
+are refused with a notification.
 
 The tree manages files too: `n` creates a file in the selected directory
 (subdirectories in the typed name are created as needed, and the new file
-opens in the editor right away), `d` creates a folder the same way (git only
+opens in its own subtab right away), `d` creates a folder the same way (git only
 tracks files, so it stays out of Local Changes until it has one), `m` renames
 the selected file or directory
-(the prompt is prefilled; an open file follows its new path, pending edit
+(the prompt is prefilled; open files follow their new paths, pending edits
 included), and `x` deletes the selected file — or empty directory — after a
 confirmation prompt (a tracked file can be restored with Rollback in Local
-Changes; untracked content is lost, which is what the confirmation is for).
+Changes; untracked content is lost, which is what the confirmation is for);
+deleting an open file closes its subtab.
 Everything stays inside the repository: names that would escape the work tree
 or reach into `.git` are refused, and the repo root itself can't be renamed or
 deleted.
@@ -354,7 +363,8 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
   subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file
-  tree + auto-saving editor with syntax highlighting; new/rename/delete files)
+  tree + auto-saving editor subtabs with syntax highlighting; new/rename/delete
+  files and folders)
 
 Apart from branch management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes

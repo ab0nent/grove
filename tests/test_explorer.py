@@ -1,4 +1,4 @@
-"""Explorer tab: work tree browsing, auto-saving editor, file management."""
+"""Explorer tab: work tree browsing, editor subtabs, auto-save, file management."""
 
 from textual.widgets import Input, TabbedContent, TextArea
 
@@ -8,6 +8,7 @@ from grove.views.explorer_view import (
     ExplorerView,
     FileNameModal,
     WorkTree,
+    _TabControls,
 )
 from grove.widgets.confirm_modal import ConfirmModal
 
@@ -19,14 +20,33 @@ async def open_explorer(app, pilot):
     return app.query_one(ExplorerView)
 
 
-async def test_tab_opens_with_tree_focused(repo):
+async def wait_for_editor(view, pilot, path):
+    for _ in range(50):
+        editor = view._editor_for(path)
+        if editor is not None:
+            await pilot.pause(0.05)
+            return editor
+        await pilot.pause(0.05)
+    raise AssertionError(f"no subtab opened for {path}")
+
+
+def subtab_count(view):
+    return len(view.query("#editor-tabs TabPane"))
+
+
+def area_of(editor):
+    return editor.query_one(TextArea)
+
+
+async def test_tab_opens_with_tree_focused_and_placeholder(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         assert isinstance(app.focused, WorkTree)
-        editor = view.editor
-        assert editor.path is None
-        assert not editor.query_one("#editor-area", TextArea).display
+        assert view.active_editor is None
+        assert subtab_count(view) == 0
+        assert view.query_one("#editor-placeholder").display
+        assert not view.query_one(_TabControls).display
 
 
 async def test_open_edit_save_roundtrip(repo):
@@ -34,11 +54,9 @@ async def test_open_edit_save_roundtrip(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
-        editor = view.editor
-        area = editor.query_one("#editor-area", TextArea)
-        assert area.text == "one\nmore\n"
-        assert app.focused is area  # opening a file moves focus into the editor
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        assert area_of(editor).text == "one\nmore\n"
+        assert app.focused is area_of(editor)  # programmatic open steps in
         assert not editor.dirty
 
         await pilot.press("X")
@@ -51,26 +69,35 @@ async def test_open_edit_save_roundtrip(repo):
         assert (repo / "a.txt").read_text() == "Xone\nmore\n"
 
 
+async def test_each_file_gets_its_own_subtab(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.select_path(repo / "a.txt", from_click=True)
+        editor_a = await wait_for_editor(view, pilot, repo / "a.txt")
+        view.select_path(repo / "b.txt", from_click=True)
+        editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
+        assert subtab_count(view) == 2
+        assert view.active_editor is editor_b  # the new subtab activates
+
+        # re-selecting an open file activates its subtab, never a duplicate
+        view.select_path(repo / "a.txt", from_click=True)
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 2
+        assert view.active_editor is editor_a
+
+
 async def test_click_previews_without_stealing_focus(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         tree = view.query_one(WorkTree)
         view.select_path(repo / "a.txt", from_click=True)  # what a tree click does
-        await pilot.pause(0.1)
-        area = view.editor.query_one("#editor-area", TextArea)
-        assert area.text == "one\nmore\n"  # loaded on the right...
-        assert app.focused is tree        # ...but the tree keeps focus
-        view.select_path(repo / "b.txt", from_click=True)  # clicking around previews
-        await pilot.pause(0.1)
-        assert area.text == "two\n"
-        assert app.focused is tree
-        # clicking back on the already-open file leaves focus alone too — a
-        # click into the editor pane is what moves focus there
-        area.focus()
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        assert app.focused is tree  # loaded on the right, tree keeps focus
         view.select_path(repo / "b.txt", from_click=True)
-        await pilot.pause(0.1)
-        assert app.focused is area  # unchanged by the tree click handler
+        await wait_for_editor(view, pilot, repo / "b.txt")
+        assert app.focused is tree
 
 
 async def test_real_mouse_click_previews_end_to_end(repo):
@@ -85,13 +112,12 @@ async def test_real_mouse_click_previews_end_to_end(repo):
         # rows: repo root, a.txt, b.txt (.git filtered out) — offset is
         # widget-relative, so the border shifts every row down by one
         await pilot.click(tree, offset=(8, 2))
-        await pilot.pause(0.2)
-        assert view.editor.path == repo / "a.txt"  # a real click loads the file...
-        assert app.focused is tree                  # ...and the tree keeps focus
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        assert app.focused is tree  # a real click loads but the tree keeps focus
         # keyboard enter on the same node steps into the editor
         await pilot.press("enter")
         await pilot.pause(0.1)
-        assert app.focused is view.editor.query_one("#editor-area", TextArea)
+        assert app.focused is area_of(editor)
 
 
 async def test_keyboard_enter_opens_and_focuses_editor(repo):
@@ -99,10 +125,74 @@ async def test_keyboard_enter_opens_and_focuses_editor(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.select_path(repo / "a.txt")  # what enter on the tree does
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        assert app.focused is area_of(editor)
+
+
+async def test_close_active_subtab(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        view.open_path(repo / "b.txt")
+        editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
+        await pilot.press("W")  # pending edit in b.txt must be saved by the close
+        view.close_active()
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 1
+        assert view._editor_for(repo / "b.txt") is None
+        assert (repo / "b.txt").read_text() == "Wtwo\n"  # flushed, not lost
+        # the surviving subtab is active and, since focus was inside the
+        # removed one, focus lands in its editor
+        assert view.active_editor is view._editor_for(repo / "a.txt")
+        assert editor_b.path == repo / "b.txt"  # the detached panel is inert
+
+
+async def test_ctrl_w_closes_from_inside_the_editor(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.press("ctrl+w")
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 0
+        assert isinstance(app.focused, WorkTree)  # nothing left — back to the tree
+        assert view.query_one("#editor-placeholder").display
+
+
+async def test_close_all_subtabs(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.press("A")  # a pending edit in a background subtab
+        view.open_path(repo / "b.txt")
+        await wait_for_editor(view, pilot, repo / "b.txt")
+        view.close_all()
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 0
+        assert (repo / "a.txt").read_text() == "Aone\nmore\n"  # flushed on close
+        assert view.query_one("#editor-placeholder").display
+
+
+async def test_dirty_marker_appears_in_subtab_label(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        tabs = view.query_one("#editor-tabs", TabbedContent)
+        pane_id = tabs.active
+        assert str(tabs.get_tab(pane_id).label) == "a.txt"
+        await pilot.press("X")
         await pilot.pause(0.1)
-        area = view.editor.query_one("#editor-area", TextArea)
-        assert area.text == "one\nmore\n"
-        assert app.focused is area  # keyboard enter steps straight in
+        assert str(tabs.get_tab(pane_id).label) == "a.txt ●"
+        editor.flush()
+        await pilot.pause(0.1)
+        assert str(tabs.get_tab(pane_id).label) == "a.txt"
 
 
 async def test_edits_autosave_after_typing_stops(repo, monkeypatch):
@@ -111,14 +201,15 @@ async def test_edits_autosave_after_typing_stops(repo, monkeypatch):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
         await pilot.press("Y")
-        assert view.editor.dirty
+        # with the shortened delay the save can land before we get to look at
+        # the dirty flag — poll straight for the autosaved result
         for _ in range(50):
-            if not view.editor.dirty:
+            if not editor.dirty and (repo / "a.txt").read_text() == "Yone\nmore\n":
                 break
             await pilot.pause(0.05)
-        assert not view.editor.dirty
+        assert not editor.dirty
         assert (repo / "a.txt").read_text() == "Yone\nmore\n"
 
 
@@ -127,36 +218,21 @@ async def test_escape_flushes_and_returns_to_tree(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
         await pilot.press("Z")
         await pilot.press("escape")  # leaves the editor and saves the pending edit
         assert isinstance(app.focused, WorkTree)
-        assert view.editor.path == repo / "a.txt"  # the file stays open
-        assert not view.editor.dirty
+        assert subtab_count(view) == 1  # the subtab stays open
+        assert not editor.dirty
         assert (repo / "a.txt").read_text() == "Zone\nmore\n"
 
 
-async def test_switching_files_flushes_the_previous_one(repo):
+async def test_quit_flushes_pending_edits(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
-        await pilot.press("Q")
-        view.open_path(repo / "b.txt")  # no confirmation — the edit is saved, not lost
-        await pilot.pause(0.1)
-        assert not isinstance(app.screen_stack[-1], ConfirmModal)
-        assert view.editor.path == repo / "b.txt"
-        assert view.editor.query_one("#editor-area", TextArea).text == "two\n"
-        assert (repo / "a.txt").read_text() == "Qone\nmore\n"
-
-
-async def test_quit_flushes_pending_edit(repo):
-    app = GroveApp(repo)
-    async with app.run_test(size=(160, 48)) as pilot:
-        view = await open_explorer(app, pilot)
-        view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
+        await wait_for_editor(view, pilot, repo / "a.txt")
         await pilot.press("W")
         await pilot.press("escape")  # to the tree
         await pilot.press("q")       # quit is confirmed, and the edit is already safe
@@ -177,7 +253,9 @@ async def test_new_file_via_key_and_modal(repo):
         await pilot.press("enter")
         await pilot.pause(0.2)
         assert (repo / "notes.md").exists()
-        assert view.editor.path == repo / "notes.md"  # created file opens right away
+        # the created file opens in its own focused subtab right away
+        editor = await wait_for_editor(view, pilot, repo / "notes.md")
+        assert app.focused is area_of(editor)
 
 
 async def test_new_folder_via_key_and_modal(repo):
@@ -191,7 +269,7 @@ async def test_new_folder_via_key_and_modal(repo):
         await pilot.press("enter")
         await pilot.pause(0.2)
         assert (repo / "assets" / "img").is_dir()
-        assert view.editor.path is None  # a folder opens nothing
+        assert subtab_count(view) == 0  # a folder opens nothing
 
 
 async def test_create_folder_refuses_existing_and_escaping(repo):
@@ -213,7 +291,7 @@ async def test_create_file_makes_parent_directories(repo):
         view.create_file(repo, "docs/guide/intro.md")
         await pilot.pause(0.2)
         assert (repo / "docs" / "guide" / "intro.md").exists()
-        assert view.editor.path == repo / "docs" / "guide" / "intro.md"
+        assert await wait_for_editor(view, pilot, repo / "docs" / "guide" / "intro.md")
 
 
 async def test_create_refuses_escaping_the_repo(repo):
@@ -232,9 +310,9 @@ async def test_create_refuses_existing_file(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.create_file(repo, "a.txt")
-        await pilot.pause(0.1)
+        await pilot.pause(0.2)
         assert (repo / "a.txt").read_text() == "one\nmore\n"  # untouched
-        assert view.editor.path is None  # nothing was opened
+        assert subtab_count(view) == 0  # nothing was opened
 
 
 async def test_rename_follows_the_open_file(repo):
@@ -242,14 +320,16 @@ async def test_rename_follows_the_open_file(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "a.txt")
-        await pilot.pause(0.1)
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
         await pilot.press("R")  # pending edit must survive the rename
         view.rename_path(repo / "a.txt", "renamed.txt")
         await pilot.pause(0.1)
         assert not (repo / "a.txt").exists()
         assert (repo / "renamed.txt").read_text() == "Rone\nmore\n"
-        assert view.editor.path == repo / "renamed.txt"
-        assert str(view.editor.border_title) == "renamed.txt"
+        assert editor.path == repo / "renamed.txt"
+        assert str(editor.border_title) == "renamed.txt"
+        tabs = view.query_one("#editor-tabs", TabbedContent)
+        assert str(tabs.get_tab(tabs.active).label) == "renamed.txt"
 
 
 async def test_rename_directory_retargets_open_file(repo):
@@ -259,11 +339,11 @@ async def test_rename_directory_retargets_open_file(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "pkg" / "mod.py")
-        await pilot.pause(0.1)
+        editor = await wait_for_editor(view, pilot, repo / "pkg" / "mod.py")
         view.rename_path(repo / "pkg", "core")
         await pilot.pause(0.1)
         assert (repo / "core" / "mod.py").exists()
-        assert view.editor.path == repo / "core" / "mod.py"
+        assert editor.path == repo / "core" / "mod.py"
 
 
 async def test_rename_refuses_existing_target(repo):
@@ -276,22 +356,22 @@ async def test_rename_refuses_existing_target(repo):
         assert (repo / "b.txt").read_text() == "two\n"  # untouched
 
 
-async def test_delete_file_behind_confirmation(repo):
+async def test_delete_open_file_closes_its_subtab(repo):
     (repo / "scratch.txt").write_text("tmp\n")
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "scratch.txt")
-        await pilot.pause(0.1)
+        await wait_for_editor(view, pilot, repo / "scratch.txt")
+        await pilot.press("E")  # pending edit — the delete must not resurrect it
         view.delete_entry(repo / "scratch.txt")
         await pilot.pause(0.1)
         assert isinstance(app.screen_stack[-1], ConfirmModal)
         await pilot.press("enter")
-        await pilot.pause(0.1)
-        assert not (repo / "scratch.txt").exists()
-        # the open file is gone, so the editor closes back to the placeholder
-        assert view.editor.path is None
-        assert not view.editor.query_one("#editor-area", TextArea).display
+        await pilot.pause(1.2)  # outlive the autosave delay
+        assert not (repo / "scratch.txt").exists()  # not recreated by autosave
+        assert subtab_count(view) == 0
+        assert view.query_one("#editor-placeholder").display
 
 
 async def test_delete_refuses_non_empty_directory(repo):
@@ -324,9 +404,8 @@ async def test_binary_file_is_refused(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "blob.bin")
-        await pilot.pause(0.1)
-        assert view.editor.path is None  # nothing opened
-        assert not view.editor.query_one("#editor-area", TextArea).display
+        await pilot.pause(0.3)
+        assert subtab_count(view) == 0  # no subtab was opened
 
 
 async def test_python_file_gets_syntax_highlighting(repo):
@@ -335,8 +414,8 @@ async def test_python_file_gets_syntax_highlighting(repo):
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
         view.open_path(repo / "script.py")
-        await pilot.pause(0.1)
-        assert view.editor.query_one("#editor-area", TextArea).language == "python"
+        editor = await wait_for_editor(view, pilot, repo / "script.py")
+        assert area_of(editor).language == "python"
 
 
 async def test_tree_hides_git_directory(repo):
@@ -353,17 +432,24 @@ async def test_tree_hides_git_directory(repo):
         assert ".git" not in labels
 
 
-async def test_footer_keys_follow_state(repo):
+async def test_subtab_keys_only_active_on_the_strip(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         view = await open_explorer(app, pilot)
-        editor = view.query_one(EditorPanel)
-        assert editor.check_action("save", ()) is None  # no file open yet
         tree = view.query_one(WorkTree)
         # the tree cursor starts on the repo root, which can't be renamed/deleted
         assert tree.check_action("rename_entry", ()) is None
         assert tree.check_action("delete_entry", ()) is None
         assert tree.check_action("new_file", ()) is True
+        # with the tree focused, the subtab keys are hidden (x means delete here)
+        assert view.check_action("close_tab", ()) is None
+        assert view.check_action("close_all_tabs", ()) is None
         view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        view.query_one("#editor-tabs Tabs").focus()
         await pilot.pause(0.1)
-        assert editor.check_action("save", ()) is True
+        assert view.check_action("close_tab", ()) is True
+        assert view.check_action("close_all_tabs", ()) is True
+        await pilot.press("enter")  # from the strip into the editor
+        await pilot.pause(0.1)
+        assert app.focused is area_of(view.active_editor)

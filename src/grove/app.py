@@ -181,8 +181,26 @@ class GroveApp(App):
         border: round $primary 60%;
         border-title-color: $text;
     }
-    EditorPanel {
+    #editor-side {
         width: 68%;
+    }
+    #editor-tab-controls {
+        /* overlay: sits on the right end of the subtab strip row without
+           taking layout space, like the app's ✕ quit corner */
+        layer: overlay;
+        dock: right;
+        width: auto;
+        height: 1;
+        color: $text-muted;
+    }
+    #editor-tab-controls:hover {
+        color: $text;
+    }
+    #editor-tabs TabPane {
+        padding: 0;
+    }
+    EditorPanel {
+        height: 1fr;
         border: round $primary 60%;
         border-title-color: $text;
         border-subtitle-color: $warning;
@@ -330,7 +348,7 @@ class GroveApp(App):
 
         # the Explorer auto-saves; flushing here covers an edit made within
         # the last second, so quitting can never drop a buffer
-        self.query_one(ExplorerView).editor.flush()
+        self.query_one(ExplorerView).flush_all()
         self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
     def action_show_tab(self, pane_id: str) -> None:

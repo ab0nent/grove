@@ -1,4 +1,4 @@
-"""Explorer tab: the project work tree | an editor for the selected file.
+"""Explorer tab: the project work tree | open files in editor subtabs.
 
 This is Grove's one general write surface outside the sanctioned git
 mutations, and it sits outside the read-only story the same way the
@@ -10,17 +10,26 @@ user's explicit prompt or confirmation, and none of it goes through
 in Local Changes through the auto-refresh poll, where they can be
 reviewed, committed, or rolled back like any other local change.
 
-Key model: clicking a file in the tree loads it into the editor while
-focus stays on the tree, so clicking around previews files; ``enter`` on
-a file (or a click into the editor pane) steps into the editor to edit.
-While editing, printable keys type into the file (so the app tab/quit
-keys are simply characters). Edits save themselves a moment
+Each open file lives in its own subtab on the editor side, like the IDE's
+editor tabs (and like the Terminal tab's sessions). Clicking a file in
+the tree opens its subtab — or just activates it when the file is already
+open — while focus stays on the tree, so clicking around previews files;
+``enter`` on a file (or a click into the editor pane) steps into the
+editor. While editing, printable keys type into the file (so the app
+tab/quit keys are simply characters). Edits save themselves a moment
 after typing stops, and any pending save is flushed when leaving the
-editor (``escape``), opening another file, or quitting — ``ctrl+s`` still
-saves immediately. On the tree, ``n`` creates a file and ``d`` a folder
-(the name prompt is the confirmation), ``m`` renames the selected file or
-directory (prefilled prompt), and ``x`` deletes the selected file — or
-empty directory — behind a ``ConfirmModal``.
+editor (``escape``), closing a subtab, renaming, or quitting — closing a
+subtab can therefore never lose anything, which is why it needs no
+confirmation. ``ctrl+s`` still saves immediately, but only out of muscle
+memory: auto-save makes it redundant, so it stays off the footer (a
+hidden binding). ``ctrl+w`` closes the subtab from inside the editor;
+from the subtab strip, ``x`` closes
+the selected subtab, ``shift+x`` closes all, and ``enter`` steps into the
+editor — the ✕ controls above the strip do the same with the mouse. On
+the tree, ``n`` creates a file and ``d`` a folder (the name prompt is the
+confirmation), ``m`` renames the selected file or directory (prefilled
+prompt), and ``x`` deletes the selected file — or empty directory —
+behind a ``ConfirmModal``.
 """
 
 from __future__ import annotations
@@ -28,12 +37,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable
 
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.timer import Timer
-from textual.widgets import DirectoryTree, Input, Static, TextArea
+from textual.widgets import (
+    DirectoryTree,
+    Input,
+    Static,
+    TabbedContent,
+    TabPane,
+    Tabs,
+    TextArea,
+)
 from textual.widgets.text_area import LanguageDoesNotExist
 
 from grove.widgets.confirm_modal import ConfirmModal
@@ -209,132 +229,118 @@ class WorkTree(DirectoryTree):
         return True
 
 
-class EditorPanel(Vertical):
-    """The editor side: a code ``TextArea`` for the open file, or a placeholder.
+class _TabControls(Static):
+    """The mouse controls for the editor subtabs — sits over the right end
+    of the subtab strip. The unqualified link actions resolve against this
+    widget itself (same pattern as the summary cards' ✕ and the quit corner),
+    so the handlers live here and walk up to the view."""
 
-    Owns the open path, the dirty flag, and the auto-save: an edit schedules
+    def __init__(self) -> None:
+        super().__init__(
+            "[@click=close_tab]✕ close[/]  [@click=close_all]✕✕ close all[/] ",
+            id="editor-tab-controls",
+        )
+        self.tooltip = (
+            "Close the active editor tab, or all of them — any pending edit "
+            "is saved first, so nothing is lost"
+        )
+
+    def action_close_tab(self) -> None:
+        self.query_ancestor(ExplorerView).close_active()
+
+    def action_close_all(self) -> None:
+        self.query_ancestor(ExplorerView).close_all()
+
+
+class EditorPanel(Vertical):
+    """One open file: a code ``TextArea`` inside its own subtab.
+
+    Owns the file path, the dirty flag, and the auto-save: an edit schedules
     a save shortly after typing stops, and ``flush`` saves immediately at
-    the leave/open/quit boundaries so a buffer is never silently dropped.
+    the leave/close/rename/quit boundaries so a buffer is never silently
+    dropped.
     """
 
     AUTOSAVE_DELAY = 1.0  # seconds after the last keystroke
 
     BINDINGS = [
         # priority: a focused TextArea would otherwise swallow the keys
-        Binding("ctrl+s", "save", "Save", priority=True,
+        # (ctrl+w is TextArea's delete-word-left, which keeps its
+        # ctrl+backspace / alt+backspace aliases)
+        # hidden: auto-save makes a Save key redundant, but the keystroke is
+        # kept as a no-op-when-clean flush for muscle memory
+        Binding("ctrl+s", "save", "Save", show=False, priority=True,
                 tooltip="Save the file now (edits also save themselves a moment "
                 "after you stop typing)"),
+        Binding("ctrl+w", "close", "Close tab", priority=True,
+                tooltip="Close this file's tab, saving any pending edit first"),
         Binding("escape", "leave", "To tree", priority=True,
                 tooltip="Save any pending edit and return focus to the file tree "
                 "(the file stays open)"),
     ]
 
-    def __init__(self) -> None:
+    class DirtyChanged(Message):
+        """The buffer's dirty state flipped — the view syncs the tab label."""
+
+        def __init__(self, editor: EditorPanel) -> None:
+            self.editor = editor
+            super().__init__()
+
+    def __init__(self, path: Path, text: str) -> None:
         super().__init__()
-        self.path: Path | None = None
+        self.path = path
+        self._text = text
         self.dirty = False
         self._save_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
-        placeholder = Static(
-            "No file open — select one in the tree.", id="editor-placeholder"
-        )
-        placeholder.tooltip = (
-            "The editor is empty — pick a file in the work tree on the left to open it"
-        )
-        yield placeholder
         # no tooltip on the TextArea, same as the commit-message editors: a
         # tooltip popping over a large editing surface is intrusive
-        yield TextArea(id="editor-area", show_line_numbers=True, soft_wrap=False,
-                       tab_behavior="indent")
+        yield TextArea(show_line_numbers=True, soft_wrap=False, tab_behavior="indent")
 
     def on_mount(self) -> None:
-        self.border_title = "Editor"
-        self._show_editor(False)
-
-    def _show_editor(self, open_: bool) -> None:
-        self.query_one("#editor-area", TextArea).display = open_
-        self.query_one("#editor-placeholder", Static).display = not open_
-
-    # ---- open / save -------------------------------------------------------------
-
-    def open_file(self, path: Path, *, focus: bool = True) -> bool:
-        """Load a file into the editor; returns False (with a notification)
-        for binary, non-UTF-8, oversized, or unreadable files."""
-        try:
-            if path.stat().st_size > _MAX_FILE_BYTES:
-                self.notify(f"{path.name} is too large to edit here (over 1 MB)",
-                            severity="warning", title="Explorer")
-                return False
-            text = path.read_bytes().decode("utf-8")
-        except UnicodeDecodeError:
-            self.notify(f"{path.name} is not a UTF-8 text file",
-                        severity="warning", title="Explorer")
-            return False
-        except OSError as error:
-            self.notify(str(error), severity="error", title="Explorer")
-            return False
-        self._cancel_autosave()  # a stale timer must not save into the new file
-        editor = self.query_one("#editor-area", TextArea)
+        editor = self.query_one(TextArea)
         with self.prevent(TextArea.Changed):  # loading is not an edit
-            editor.load_text(text)
-        language = _LANGUAGES.get(path.suffix.lower())
+            editor.load_text(self._text)
+        language = _LANGUAGES.get(self.path.suffix.lower())
         try:
             editor.language = language if language in editor.available_languages else None
         except LanguageDoesNotExist:
             # tree-sitter is importable but this language's package isn't
             # (a partial syntax install) — degrade to plain text, don't crash
             editor.language = None
-        self.path = path
-        self.dirty = False
-        self._show_editor(True)
         self._update_title()
-        self.refresh_bindings()  # the ctrl+s footer key appears with a file open
-        if focus:
-            editor.focus()
-        return True
 
-    def close_file(self) -> None:
-        """Back to the placeholder — used when the open file is deleted."""
-        self._cancel_autosave()
-        self.path = None
-        self.dirty = False
-        self._show_editor(False)
-        self._update_title()
-        self.refresh_bindings()
-
-    def retarget(self, path: Path) -> None:
-        """Follow the open file to its new path after a rename."""
-        self.path = path
-        self._update_title()
+    # ---- save ----------------------------------------------------------------------
 
     def flush(self) -> bool:
         """Save any pending edit right now; True when the buffer is clean."""
         self._cancel_autosave()
-        if self.path is None or not self.dirty:
+        if not self.dirty:
             return True
         # the document reassembles with its detected newline style, so a CRLF
         # file round-trips unchanged; write bytes to skip any re-translation
-        text = self.query_one("#editor-area", TextArea).text
+        text = self.query_one(TextArea).text
         try:
             self.path.write_bytes(text.encode("utf-8"))
         except OSError as error:
             self.notify(str(error), severity="error", title="Explorer")
             return False
-        self.dirty = False
-        self._update_title()
+        self._set_buffer_dirty(False)
         return True
+
+    def discard(self) -> None:
+        """Forget the pending edit — used when the file itself was deleted,
+        where a flush would recreate it."""
+        self._cancel_autosave()
+        self._set_buffer_dirty(False)
 
     def action_save(self) -> None:
         self.flush()
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         event.stop()
-        if self.path is None:
-            return
-        if not self.dirty:
-            self.dirty = True
-            self._update_title()
+        self._set_buffer_dirty(True)
         # save AUTOSAVE_DELAY after the *last* keystroke, not the first
         self._cancel_autosave()
         self._save_timer = self.set_timer(self.AUTOSAVE_DELAY, self.flush)
@@ -344,11 +350,18 @@ class EditorPanel(Vertical):
             self._save_timer.stop()
             self._save_timer = None
 
+    def _set_buffer_dirty(self, dirty: bool) -> None:
+        if dirty != self.dirty:
+            self.dirty = dirty
+            self._update_title()
+            self.post_message(self.DirtyChanged(self))
+
+    def retarget(self, path: Path) -> None:
+        """Follow the open file to its new path after a rename."""
+        self.path = path
+        self._update_title()
+
     def _update_title(self) -> None:
-        if self.path is None:
-            self.border_title = "Editor"
-            self.border_subtitle = ""
-            return
         try:
             name = self.path.relative_to(self.app.repo_path)
         except ValueError:
@@ -356,30 +369,39 @@ class EditorPanel(Vertical):
         self.border_title = str(name)
         self.border_subtitle = "● modified" if self.dirty else ""
 
-    # ---- focus -------------------------------------------------------------------
+    # ---- focus / close ---------------------------------------------------------------
 
     def action_leave(self) -> None:
         self.flush()
         # the sibling tree inside the same ExplorerView, like CommitPanel's leave
         self.query_ancestor(ExplorerView).focus_tree()
 
-    def focus_editor(self) -> bool:
-        """Focus the editor if a file is open; returns whether it did."""
-        if self.path is None:
-            return False
-        self.query_one("#editor-area", TextArea).focus()
-        return True
+    def action_close(self) -> None:
+        self.query_ancestor(ExplorerView).close_editor(self)
 
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "save" and self.path is None:
-            return None  # nothing to save yet — hide the footer key too
-        return True
+    def focus_editor(self) -> None:
+        self.query_one(TextArea).focus()
 
 
 class ExplorerView(Horizontal):
+    BINDINGS = [
+        # active only while the subtab strip has focus (see check_action), so
+        # they never collide with the tree's x (delete) and n (new file)
+        Binding("x", "close_tab", "Close tab",
+                tooltip="Close the selected editor tab, saving any pending "
+                "edit first"),
+        Binding("shift+x", "close_all_tabs", "Close all",
+                tooltip="Close all editor tabs, saving any pending edits first"),
+        Binding("enter", "focus_editor", "To editor",
+                tooltip="Move focus from the editor tab strip into the "
+                "selected file's editor"),
+    ]
+
     def __init__(self, repo_path: Path) -> None:
         super().__init__()
         self.repo_path = repo_path
+        self._counter = 0        # subtab numbers only go up, so ids never collide
+        self._opening: set[Path] = set()  # files mid-mount (guards double-open)
 
     def compose(self) -> ComposeResult:
         tree = WorkTree(self.repo_path, id="explorer-tree")
@@ -389,11 +411,22 @@ class ExplorerView(Horizontal):
             "n creates a file, d a folder, m renames, x deletes"
         )
         yield tree
-        yield EditorPanel()
+        with Vertical(id="editor-side"):
+            yield _TabControls()
+            placeholder = Static(
+                "No file open — select one in the tree.", id="editor-placeholder"
+            )
+            placeholder.tooltip = (
+                "The editor is empty — pick a file in the work tree on the left "
+                "to open it"
+            )
+            yield placeholder
+            yield TabbedContent(id="editor-tabs")
 
-    @property
-    def editor(self) -> EditorPanel:
-        return self.query_one(EditorPanel)
+    def on_mount(self) -> None:
+        self._update_placeholder()
+
+    # ---- opening files ---------------------------------------------------------------
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         event.stop()
@@ -406,38 +439,206 @@ class ExplorerView(Horizontal):
         self.query_one(WorkTree).consume_click()
 
     def select_path(self, path: Path, *, from_click: bool = False) -> None:
-        """Tree selection. A click previews: the file loads but focus stays
-        where the click put it (the tree). Keyboard enter opens and steps
-        into the editor."""
-        if from_click:
-            if self.editor.path != path:
-                self.open_path(path, focus=False)
-            return
-        if self.editor.path == path:
-            self.editor.focus_editor()
-        else:
-            self.open_path(path)
+        """Tree selection. A click previews: the file's subtab opens (or just
+        activates, when already open) but focus stays where the click put it
+        (the tree). Keyboard enter opens and steps into the editor."""
+        self.open_path(path, focus=not from_click)
 
     def open_path(self, path: Path, *, focus: bool = True) -> None:
-        """Open a file in the editor, saving any pending edit to the previous
-        one first — auto-save means switching files never loses anything."""
-        if not self.editor.flush():
+        """Open a file in a subtab — an already-open file just activates its
+        existing subtab instead of opening twice."""
+        editor = self._editor_for(path)
+        if editor is not None:
+            self._activate(editor, focus)
+            return
+        if path in self._opening:
+            return  # a double click racing the first subtab's mount
+        text = self._read(path)
+        if text is None:
+            return
+        self._opening.add(path)
+        self._add_editor(path, text, focus)
+
+    def _read(self, path: Path) -> str | None:
+        """Read a file for editing; None (with a notification) for binary,
+        non-UTF-8, oversized, or unreadable files."""
+        try:
+            if path.stat().st_size > _MAX_FILE_BYTES:
+                self.notify(f"{path.name} is too large to edit here (over 1 MB)",
+                            severity="warning", title="Explorer")
+                return None
+            return path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            self.notify(f"{path.name} is not a UTF-8 text file",
+                        severity="warning", title="Explorer")
+            return None
+        except OSError as error:
+            self.notify(str(error), severity="error", title="Explorer")
+            return None
+
+    @work
+    async def _add_editor(self, path: Path, text: str, focus: bool) -> None:
+        try:
+            self._counter += 1
+            editor = EditorPanel(path, text)
+            pane = TabPane(path.name, editor, id=f"edit-{self._counter}")
+            tabs = self.query_one("#editor-tabs", TabbedContent)
+            await tabs.add_pane(pane)
+            self._update_placeholder()
+            tabs.active = pane.id
+            if focus:
+                editor.focus_editor()
+        finally:
+            self._opening.discard(path)
+
+    def _activate(self, editor: EditorPanel, focus: bool) -> None:
+        tabs = self.query_one("#editor-tabs", TabbedContent)
+        pane = editor.query_ancestor(TabPane)
+        if pane is None or not pane.id:
+            return
+        focused = self.app.focused
+        if (not focus and focused is not None and tabs in focused.ancestors_with_self
+                and pane not in focused.ancestors_with_self):
+            # focus sits inside another (about to be hidden) subtab — leaving
+            # it there would flip the active tab right back (Textual gotcha),
+            # so step into the target editor instead
+            focus = True
+        tabs.active = pane.id
+        if focus:
+            editor.focus_editor()
+
+    # ---- closing subtabs ---------------------------------------------------------------
+
+    def action_close_tab(self) -> None:
+        self.close_active()
+
+    def action_close_all_tabs(self) -> None:
+        self.close_all()
+
+    def close_active(self) -> None:
+        editor = self.active_editor
+        if editor is not None:
+            self.close_editor(editor)
+
+    def close_editor(self, editor: EditorPanel) -> None:
+        if not editor.flush():
             return  # the pending save failed; don't drop the buffer on the floor
-        self.editor.open_file(path, focus=focus)
+        pane = editor.query_ancestor(TabPane)
+        if pane is not None and pane.id:
+            self._remove_panes([pane.id])
+
+    def close_all(self) -> None:
+        editors = list(self.query(EditorPanel))
+        if not all([editor.flush() for editor in editors]):  # flush every one
+            return
+        pane_ids = [pane.id for pane in self.query("#editor-tabs TabPane") if pane.id]
+        self._remove_panes(pane_ids)
+
+    @work
+    async def _remove_panes(self, pane_ids: list[str]) -> None:
+        tabs = self.query_one("#editor-tabs", TabbedContent)
+        # only pull focus around if it was inside a removed subtab — closing
+        # from the strip or the ✕ controls must not yank focus elsewhere
+        focused = self.app.focused
+        refocus = False
+        for pane_id in pane_ids:
+            try:
+                pane = tabs.get_pane(pane_id)
+            except (ValueError, NoMatches):
+                continue  # already gone (a delete racing a close)
+            if focused is not None and (
+                focused is pane or pane in focused.ancestors_with_self
+            ):
+                refocus = True
+            await tabs.remove_pane(pane_id)
+        self._update_placeholder()
+        if refocus:
+            self.focus_pane()
+
+    def _update_placeholder(self) -> None:
+        has_tabs = bool(self.query("#editor-tabs TabPane"))
+        self.query_one("#editor-placeholder", Static).display = not has_tabs
+        self.query_one("#editor-tabs", TabbedContent).display = has_tabs
+        self.query_one(_TabControls).display = has_tabs
+
+    # ---- wiring -------------------------------------------------------------------------
+
+    @property
+    def active_editor(self) -> EditorPanel | None:
+        tabs = self.query_one("#editor-tabs", TabbedContent)
+        if not tabs.active:
+            return None
+        try:
+            return tabs.get_pane(tabs.active).query_one(EditorPanel)
+        except (ValueError, NoMatches):
+            # mid-removal: the strip still names the pane but it's unmounted —
+            # the footer's bindings refresh calls check_action in that window
+            return None
+
+    def _editor_for(self, path: Path) -> EditorPanel | None:
+        for editor in self.query(EditorPanel):
+            if editor.path == path:
+                return editor
+        return None
+
+    def flush_all(self) -> bool:
+        """Save every subtab's pending edit; True when all buffers are clean."""
+        return all([editor.flush() for editor in self.query(EditorPanel)])
+
+    def on_editor_panel_dirty_changed(self, event: EditorPanel.DirtyChanged) -> None:
+        event.stop()
+        self._refresh_tab_label(event.editor)
+
+    def _refresh_tab_label(self, editor: EditorPanel) -> None:
+        pane = editor.query_ancestor(TabPane)
+        if pane is None or not pane.id:
+            return
+        tabs = self.query_one("#editor-tabs", TabbedContent)
+        try:
+            tabs.get_tab(pane.id).label = editor.path.name + (
+                " ●" if editor.dirty else ""
+            )
+        except (ValueError, NoMatches):
+            pass  # the subtab closed while the message was in flight
+
+    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        # inner subtab activations are this view's business — don't let them
+        # bubble to GroveApp's outer-tab handler. Focus is deliberately left
+        # alone: arrowing along the strip previews files, and enter (or a
+        # click into the editor) moves into one.
+        event.stop()
+
+    def action_focus_editor(self) -> None:
+        editor = self.active_editor
+        if editor is not None:
+            editor.focus_editor()
 
     def refresh_tree(self) -> None:
         """Reload the work tree (expansion is preserved); the open editor
-        buffer is deliberately left alone."""
+        buffers are deliberately left alone."""
         self.query_one(WorkTree).reload()
 
     def focus_tree(self) -> None:
         self.query_one(WorkTree).focus()
 
     def focus_pane(self) -> None:
-        """Focus the editor when a file is open, else the tree — mirrors how
-        the Terminal tab drops straight back into the active shell."""
-        if not self.editor.focus_editor():
+        """Focus the active subtab's editor when one is open, else the tree —
+        mirrors how the Terminal tab drops straight back into the shell."""
+        editor = self.active_editor
+        if editor is not None:
+            editor.focus_editor()
+        else:
             self.focus_tree()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("close_tab", "close_all_tabs", "focus_editor"):
+            # these keys belong to the subtab strip: elsewhere x/n mean
+            # delete/new-file on the tree, and enter selects a tree node
+            focused = self.screen.focused
+            if not isinstance(focused, Tabs) or focused not in self.query("Tabs"):
+                return None
+            return True if self.active_editor is not None else None
+        return True
 
     # ---- file management -----------------------------------------------------------
 
@@ -542,7 +743,7 @@ class ExplorerView(Horizontal):
             self.notify(f"{self._display(target)} already exists",
                         severity="warning", title="Explorer")
             return
-        if not self.editor.flush():
+        if not self.flush_all():
             return  # don't rename under a buffer that couldn't be saved
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -550,7 +751,7 @@ class ExplorerView(Horizontal):
         except OSError as error:
             self.notify(str(error), severity="error", title="Explorer")
             return
-        self._retarget_editor(path, target)
+        self._retarget_editors(path, target)
         self.refresh_tree()
 
     def delete_entry(self, path: Path | None) -> None:
@@ -586,8 +787,14 @@ class ExplorerView(Horizontal):
         except OSError as error:
             self.notify(str(error), severity="error", title="Explorer")
             return
-        if self.editor.path == path:
-            self.editor.close_file()
+        editor = self._editor_for(path)
+        if editor is not None:
+            # the file is gone: a pending autosave would recreate it, so the
+            # buffer is discarded and its subtab closed
+            editor.discard()
+            pane = editor.query_ancestor(TabPane)
+            if pane is not None and pane.id:
+                self._remove_panes([pane.id])
         self.refresh_tree()
 
     # ---- helpers ---------------------------------------------------------------------
@@ -604,16 +811,18 @@ class ExplorerView(Horizontal):
             return None
         return path
 
-    def _retarget_editor(self, old: Path, new: Path) -> None:
-        """Keep the open editor pointing at a file that was just renamed,
-        directly or via its parent directory."""
-        open_path = self.editor.path
-        if open_path is None:
-            return
-        if open_path == old:
-            self.editor.retarget(new)
-        elif open_path.is_relative_to(old):
-            self.editor.retarget(new / open_path.relative_to(old))
+    def _retarget_editors(self, old: Path, new: Path) -> None:
+        """Keep open editors pointing at files that were just renamed,
+        directly or via their parent directory."""
+        for editor in self.query(EditorPanel):
+            path = editor.path
+            if path == old:
+                editor.retarget(new)
+            elif path.is_relative_to(old):
+                editor.retarget(new / path.relative_to(old))
+            else:
+                continue
+            self._refresh_tab_label(editor)
 
     def _display(self, path: Path) -> str:
         try:
