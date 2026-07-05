@@ -23,7 +23,11 @@ editor (``escape``), closing a subtab, renaming, or quitting — closing a
 subtab can therefore never lose anything, which is why it needs no
 confirmation. ``ctrl+s`` still saves immediately, but only out of muscle
 memory: auto-save makes it redundant, so it stays off the footer (a
-hidden binding). ``ctrl+b`` toggles per-line git blame annotations beside
+hidden binding). The buffers follow the worktree, too: when a file
+changes on disk under a *clean* buffer — a rollback in Local Changes, a
+checkout, an edit outside Grove — the open editor reloads it in place
+(cursor and scroll kept), while a dirty buffer is the user's pending
+edit and always wins. ``ctrl+b`` toggles per-line git blame annotations beside
 the code (date, author, commit — the diff panels' ``a``, and JetBrains'
 Annotate); the blame itself is an ordinary read-only ``GitService.blame``
 of the saved file, refreshed after every save so it tracks the buffer.
@@ -412,7 +416,8 @@ class ExplorerView(SubTabbedView, Horizontal):
 
     def refresh_tree(self) -> None:
         """Reload the work tree with fresh VCS statuses (expansion is
-        preserved); the open editor buffers are deliberately left alone."""
+        preserved); clean editor buffers follow files that changed on disk,
+        while a dirty buffer — a pending edit — is left alone."""
         self._refresh_tree()
 
     @work(exclusive=True, group="tree-refresh")
@@ -431,10 +436,12 @@ class ExplorerView(SubTabbedView, Horizontal):
         if tree.filter_active:
             # a reload collapses lazily-loaded levels — re-show the matches
             tree.expand_matches()
-        # the same worktree change can move a file's diff vs HEAD (a commit
-        # or rollback clears markers without the buffer ever moving)
+        # the same worktree change can rewrite an open file (a rollback in
+        # Local Changes, a checkout, an outside edit) or move its diff vs
+        # HEAD (a commit clears markers without the file moving) — each
+        # editor reloads a clean buffer from disk and recomputes its markers
         for editor in self.query(EditorPanel):
-            editor.refresh_markers()
+            editor.sync_with_disk()
 
     def focus_tree(self) -> None:
         self.query_one(WorkTree).focus()

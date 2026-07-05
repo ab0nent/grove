@@ -462,7 +462,8 @@ class GroveApp(App):
         if worktree_changed:
             self.query_one(StashView).refresh_stashes()
             # files appearing/disappearing show up in the work tree too; the
-            # reload preserves expansion and never touches the editor buffer
+            # reload preserves expansion, and clean editor buffers follow
+            # files rewritten on disk (a rollback, a checkout)
             self.query_one(ExplorerView).refresh_tree()
 
     @staticmethod

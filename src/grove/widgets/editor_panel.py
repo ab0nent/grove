@@ -432,13 +432,48 @@ class EditorPanel(Horizontal):
         if self.annotate:  # the toggle may have flipped off mid-request
             self.query_one(BlameGutter).set_blame(blame)
 
-    # ---- VCS change markers ------------------------------------------------------------
+    # ---- following the worktree --------------------------------------------------------
 
-    def refresh_markers(self) -> None:
-        """Recompute the change-marker gutter — called by the view when the
-        worktree changes under the editor (a commit or rollback clears the
-        markers even though the buffer itself never moved)."""
+    def sync_with_disk(self) -> None:
+        """Called by the view when the worktree changes under the editor: a
+        clean buffer reloads to follow the file on disk (a rollback in Local
+        Changes, a checkout, an outside edit), and the change markers
+        recompute either way (a commit moves the diff without the file
+        moving). A dirty buffer is the user's pending edit and always wins —
+        auto-save writes it back moments later."""
+        if not self.dirty:
+            try:
+                text = self.path.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = None  # deleted or unreadable mid-refresh — keep the buffer
+            if text is not None and text != self.query_one(TextArea).text:
+                self._reload(text)
         self._load_markers()
+
+    def _reload(self, text: str) -> None:
+        """Swap the buffer for the file's new on-disk content, keeping the
+        cursor and scroll position (clamped — the text may have shrunk)."""
+        editor = self.query_one(TextArea)
+        selection = editor.selection
+        scroll_x, scroll_y = editor.scroll_offset
+        with self.prevent(TextArea.Changed):  # a reload is not an edit
+            editor.load_text(text)
+        editor.selection = Selection(
+            self._clamp_location(editor, selection.start),
+            self._clamp_location(editor, selection.end),
+        )
+        editor.scroll_to(scroll_x, scroll_y, animate=False)
+        if self.annotate:
+            self._load_blame()  # the lines moved with the text
+        if self.view_mode != "editor":
+            self._refresh_preview()
+
+    @staticmethod
+    def _clamp_location(editor: TextArea, location: tuple[int, int]) -> tuple[int, int]:
+        row = max(0, min(location[0], editor.document.line_count - 1))
+        return (row, min(location[1], len(editor.document.get_line(row))))
+
+    # ---- VCS change markers ------------------------------------------------------------
 
     @work(exclusive=True, group="editor-markers")
     async def _load_markers(self) -> None:

@@ -309,7 +309,12 @@ and a one-cell gutter beside the code marks each changed line — a green bar
 for added lines, an accent-colored bar for modified ones, and a red edge
 marker where lines were deleted. The markers compare the file on disk with
 HEAD, so they refresh with each auto-save and clear when you commit or roll
-back; an untracked file simply shows none. `ctrl+b` toggles per-line git blame
+back; an untracked file simply shows none. The buffer itself follows the
+worktree the same way: when the file changes on disk under a clean buffer —
+you roll it back in Local Changes, check out another branch, or edit it
+outside Grove — the open editor reloads it in place, keeping your cursor and
+scroll position; a buffer with an unsaved edit is never clobbered (your
+pending edit wins, and auto-save writes it back). `ctrl+b` toggles per-line git blame
 annotations beside the code — date, author, and commit, JetBrains'
 Annotate, same as `a` on the diff panels (any pending edit is saved first,
 and the gutter refreshes after each auto-save so it keeps lining up with

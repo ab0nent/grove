@@ -976,3 +976,56 @@ async def test_editor_marks_deleted_lines(repo):
         gutter = editor.query_one(ChangeGutter)
         await wait_for(pilot, lambda: gutter._markers, "markers never loaded")
         assert gutter._markers == {1: "T"}  # deletion above the first line
+
+
+async def test_clean_buffer_follows_rollback_on_disk(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.press("X")
+        await pilot.press("ctrl+s")  # save ahead of the autosave timer
+        await pilot.pause(0.1)
+        assert (repo / "a.txt").read_text() == "Xone\nmore\n"
+        assert not editor.dirty
+
+        # a rollback in Local Changes rewrites the file on disk; the Explorer
+        # refresh (tab activation or the poll) must reload the clean buffer
+        await app.git.rollback_files(["a.txt"])
+        view.refresh_tree()
+        await wait_for(pilot, lambda: area_of(editor).text == "one\nmore\n",
+                       "buffer never followed the rollback")
+        assert not editor.dirty
+        # the cursor stayed where it was (clamped to the reloaded text)
+        assert area_of(editor).selection.end == (0, 1)
+
+
+async def test_dirty_buffer_survives_disk_change(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.press("X")  # dirty — the autosave hasn't fired yet
+        (repo / "a.txt").write_text("rewritten outside\n")
+        view.refresh_tree()
+        await pilot.pause(0.3)
+        # the pending edit wins; auto-save will write it back over the change
+        assert area_of(editor).text == "Xone\nmore\n"
+        assert editor.dirty
+
+
+async def test_reload_clamps_cursor_to_shorter_file(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        area = area_of(editor)
+        area.cursor_location = (1, 4)  # end of "more", the last line
+        (repo / "a.txt").write_text("x\n")  # shrinks past the cursor
+        view.refresh_tree()
+        await wait_for(pilot, lambda: area.text == "x\n",
+                       "buffer never followed the disk change")
+        assert area.selection.end == (1, 0)  # clamped to the trailing line
