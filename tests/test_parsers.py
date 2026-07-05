@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from grove.git.linediff import parse_line_markers
 from grove.git.log import FIELD_SEP, LOG_FORMAT, parse_log, parse_name_status
 from grove.git.refs import parse_refs
 
@@ -81,3 +82,32 @@ def test_parse_refs_kinds_and_head():
         ("origin/develop", "remote", False),  # origin/HEAD filtered out
         ("v1.0", "tag", False),
     ]
+
+
+def test_parse_line_markers_added_modified_deleted():
+    diff = "\n".join(
+        [
+            "diff --git a/f.txt b/f.txt",
+            "--- a/f.txt",
+            "+++ b/f.txt",
+            "@@ -1 +1 @@",          # line 1 modified (counts omitted = 1)
+            "-one",
+            "+one!",
+            "@@ -3,0 +4,2 @@",      # two lines added at 4-5
+            "+four",
+            "+five",
+            "@@ -7,2 +8,0 @@",      # lines deleted below new line 8
+            "-seven",
+            "-eight",
+        ]
+    )
+    assert parse_line_markers(diff) == {1: "M", 4: "A", 5: "A", 8: "D"}
+
+
+def test_parse_line_markers_deletion_at_top_marks_first_line():
+    diff = "@@ -1,2 +0,0 @@\n-one\n-two\n"
+    assert parse_line_markers(diff) == {1: "T"}
+
+
+def test_parse_line_markers_empty_diff():
+    assert parse_line_markers("") == {}

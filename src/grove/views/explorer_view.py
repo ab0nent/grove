@@ -76,6 +76,7 @@ from textual.widgets import (
 from textual.widgets._tabbed_content import ContentTab
 from textual.worker import get_current_worker
 
+from grove.git.service import GitError, GitService
 from grove.views.subtabs import SubTabbedView
 from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.editor_panel import EditorPanel
@@ -172,9 +173,13 @@ class ExplorerView(SubTabbedView, Horizontal):
                 "selected file's editor"),
     ]
 
-    def __init__(self, repo_path: Path) -> None:
+    def __init__(self, repo_path: Path, git: GitService) -> None:
         super().__init__()
         self.repo_path = repo_path
+        # read-only use only: status() colors the tree's file names, and the
+        # editors' change markers ride the same refresh — the Explorer's
+        # writes stay plain file operations, never through GitService
+        self.git = git
         self._opening: set[Path] = set()  # files mid-mount (guards double-open)
         self._filter_timer: Timer | None = None
 
@@ -406,13 +411,30 @@ class ExplorerView(SubTabbedView, Horizontal):
             self.query_one(WorkTree).reveal(editor.path)
 
     def refresh_tree(self) -> None:
-        """Reload the work tree (expansion is preserved); the open editor
-        buffers are deliberately left alone."""
+        """Reload the work tree with fresh VCS statuses (expansion is
+        preserved); the open editor buffers are deliberately left alone."""
+        self._refresh_tree()
+
+    @work(exclusive=True, group="tree-refresh")
+    async def _refresh_tree(self) -> None:
         tree = self.query_one(WorkTree)
+        try:
+            changes = await self.git.status()
+        except GitError:
+            pass  # keep the last statuses; the reload below still runs
+        else:
+            # file names in the tree carry the Local Changes legend's colors
+            tree.set_vcs_statuses(
+                {self.repo_path / change.path: change.status for change in changes}
+            )
         tree.reload()
         if tree.filter_active:
             # a reload collapses lazily-loaded levels — re-show the matches
             tree.expand_matches()
+        # the same worktree change can move a file's diff vs HEAD (a commit
+        # or rollback clears markers without the buffer ever moving)
+        for editor in self.query(EditorPanel):
+            editor.refresh_markers()
 
     def focus_tree(self) -> None:
         self.query_one(WorkTree).focus()

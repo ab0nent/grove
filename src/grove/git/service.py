@@ -784,6 +784,13 @@ class GitService:
         paths = [p for p in (change.old_path, change.path) if p]
         return await self._run("diff", "--no-color", "-M", "HEAD", "--", *paths)
 
+    async def working_line_diff(self, path: str) -> str:
+        """Zero-context unified diff of one working-tree file vs HEAD — the
+        hunk headers alone locate every changed line (see ``linediff.py``),
+        feeding the Explorer editor's change-marker gutter. Read-only; an
+        untracked file simply produces an empty diff."""
+        return await self._run("diff", "--no-color", "-U0", "HEAD", "--", path)
+
     async def commit_file_diff(self, commit: Commit, change: FileChange) -> str:
         """Unified diff of one file as changed by a commit (vs first parent)."""
         paths = [p for p in (change.old_path, change.path) if p]

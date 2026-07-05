@@ -302,7 +302,14 @@ is flushed when you leave the editor with `Escape` (focus returns to the
 tree, the file stays open), close a subtab, or quit — so nothing is ever
 silently dropped, and closing subtabs never needs a confirmation. `ctrl+s`
 still saves immediately, though auto-save makes it redundant (it's kept for
-muscle memory and stays off the footer). `ctrl+b` toggles per-line git blame
+muscle memory and stays off the footer). The tree and the editor both carry
+JetBrains-style VCS markers: file names in the tree are tinted with the same
+colors as the Local Changes legend (modified, added, renamed, untracked, …),
+and a one-cell gutter beside the code marks each changed line — a green bar
+for added lines, an accent-colored bar for modified ones, and a red edge
+marker where lines were deleted. The markers compare the file on disk with
+HEAD, so they refresh with each auto-save and clear when you commit or roll
+back; an untracked file simply shows none. `ctrl+b` toggles per-line git blame
 annotations beside the code — date, author, and commit, JetBrains'
 Annotate, same as `a` on the diff panels (any pending edit is saved first,
 and the gutter refreshes after each auto-save so it keeps lining up with
@@ -484,7 +491,8 @@ and light theme definitions and shared color constants; and
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
   subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file
   tree + auto-saving editor subtabs with syntax highlighting; new/rename/delete
-  files and folders; blame gutter, markdown preview, tree filter / Find in Files /
+  files and folders; VCS status colors in the tree and changed-line markers in
+  the editor; blame gutter, markdown preview, tree filter / Find in Files /
   in-file find), AI assist via a local Ollama model (commit-message drafting,
   commit / working-tree / stash summaries, branch-name suggestions — opt-in,
   configured on its own tab), dark and light themes (`ctrl+shift+l`, persisted)

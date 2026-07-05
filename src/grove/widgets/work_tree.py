@@ -17,6 +17,7 @@ from textual import work
 from textual.binding import Binding
 from textual.widgets import DirectoryTree, Tree
 
+from grove.widgets.changes_list import STATUS_STYLES
 from grove.widgets.file_icons import file_icon, folder_icons
 
 if TYPE_CHECKING:
@@ -72,6 +73,11 @@ class WorkTree(DirectoryTree):
     # cheap membership test however often directory loads call it.
     _name_filter: tuple[set[Path], set[Path]] | None = None
 
+    # work-tree path → git status letter, from ExplorerView's status worker;
+    # render_label tints file names with the Local Changes legend's colors
+    # (JetBrains-style VCS file coloring). Replaced wholesale, never mutated.
+    _vcs_statuses: dict[Path, str] = {}
+
     @property
     def _view(self) -> ExplorerView:
         # imported here, not at module level: the view composes this widget,
@@ -90,6 +96,9 @@ class WorkTree(DirectoryTree):
 
     def set_name_filter(self, sets: tuple[set[Path], set[Path]] | None) -> None:
         self._name_filter = sets
+
+    def set_vcs_statuses(self, statuses: dict[Path, str]) -> None:
+        self._vcs_statuses = statuses
 
     @property
     def filter_active(self) -> bool:
@@ -125,6 +134,7 @@ class WorkTree(DirectoryTree):
         # node while keeping all of the base label styling.
         entry = node.data
         color: str | None = None
+        status: str | None = None
         empty = False
         if entry is not None:
             nerd = self.app.config.nerd_font_icons
@@ -133,9 +143,21 @@ class WorkTree(DirectoryTree):
                 self.ICON_NODE, self.ICON_NODE_EXPANDED = folder_icons(nerd=nerd, empty=empty)
             else:
                 self.ICON_FILE, color = file_icon(entry.path.name, nerd=nerd)
+                status = self._vcs_statuses.get(entry.path)
         text = super().render_label(node, base_style, style)
         if color is not None and self.is_mounted:  # unmounted: no icon prefix yet
             text.stylize(color, 0, len(self.ICON_FILE.rstrip()))
+        if (
+            status is not None
+            and self.is_mounted
+            # the focused cursor row's $primary background would swallow the
+            # tint (modified files share that exact color) — the cursor style
+            # already marks the name there
+            and not (self.has_focus and node is self.cursor_node)
+        ):
+            # the name carries its VCS status color, exactly the Local Changes
+            # legend (modified blue, added green, untracked yellow, …)
+            text.stylize(STATUS_STYLES.get(status, ""), len(self.ICON_FILE), len(text))
         if empty:
             # a collapsed folder gives no other clue whether expanding it
             # would show anything (Nerd Font mode also outlines the icon)

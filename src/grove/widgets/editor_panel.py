@@ -19,6 +19,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.strip import Strip
 from textual.timer import Timer
@@ -26,8 +27,11 @@ from textual.widget import Widget
 from textual.widgets import Markdown, TextArea
 from textual.widgets.text_area import LanguageDoesNotExist, Selection
 
+from grove.git.linediff import parse_line_markers
 from grove.git.models import BlameLine
 from grove.git.service import GitError
+from grove.ui import theme
+from grove.widgets.changes_list import STATUS_STYLES
 from grove.widgets.diff_render import (
     blame_annotation_width,
     blame_author_width,
@@ -69,6 +73,18 @@ _LANGUAGES = {
     ".xml": "xml",
     ".svg": "xml",
 }
+
+
+def _document_line_at(gutter: Widget, editor: TextArea, y: int) -> int | None:
+    """The 1-based document line rendered beside *gutter* row *y*, or None
+    for rows outside the TextArea's text viewport. The TextArea draws a tall
+    border, so its first text row sits below the gutter's top — mapping
+    through the real regions keeps the gutters aligned whatever the border,
+    padding, or scrollbar situation."""
+    row = y - (editor.content_region.y - gutter.region.y)
+    if row < 0 or row >= editor.scrollable_content_region.height:
+        return None
+    return round(editor.scroll_y) + row + 1
 
 
 class BlameGutter(Widget):
@@ -122,7 +138,9 @@ class BlameGutter(Widget):
         width = self.size.width
         if self._blame is None or self._editor is None:
             return Strip.blank(width, EMPTY_STYLE)
-        line_number = round(self._editor.scroll_y) + y + 1  # blame is 1-based
+        line_number = _document_line_at(self, self._editor, y)
+        if line_number is None:
+            return Strip.blank(width, EMPTY_STYLE)
         text = blame_cell(self._blame.get(line_number), self._author_width)
         segments = [
             Segment(segment.text, segment.style or EMPTY_STYLE, segment.control)
@@ -131,9 +149,78 @@ class BlameGutter(Widget):
         return Strip(segments).adjust_cell_length(width, EMPTY_STYLE)
 
 
+class ChangeGutter(Widget):
+    """Per-line VCS change markers beside the editor — the IDE's gutter
+    stripes: a colored bar on added and modified lines (the Local Changes
+    legend's colors) and a red edge marker where lines were deleted.
+
+    The markers come from a read-only zero-context diff of the file *on
+    disk* vs HEAD (``GitService.working_line_diff``), refreshed after every
+    save like the blame gutter, so they always align with the saved buffer.
+    Hidden entirely while the file has no changes (an untracked file
+    produces an empty diff, so it shows no markers at all).
+    """
+
+    DEFAULT_CSS = """
+    ChangeGutter {
+        width: 1;
+        height: 1fr;
+    }
+    """
+
+    # marker kind (linediff.py) → (glyph, style): added/modified use the
+    # Local Changes legend's colors; a deletion has no line of its own, so
+    # it renders as a red edge marker on the line beside the gap
+    _GLYPHS = {
+        "A": ("▎", STATUS_STYLES["A"]),
+        "M": ("▎", STATUS_STYLES["M"]),
+        "D": ("▁", theme.RED),
+        "T": ("▔", theme.RED),
+    }
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.display = False
+        self._markers: dict[int, str] = {}
+        self._suppressed = False
+        self._editor: TextArea | None = None
+
+    def attach(self, editor: TextArea) -> None:
+        """The sibling TextArea whose scroll position drives the gutter."""
+        self._editor = editor
+
+    def set_markers(self, markers: dict[int, str]) -> None:
+        self._markers = markers
+        self._sync_display()
+        self.refresh()
+
+    def set_suppressed(self, suppressed: bool) -> None:
+        """Hide the gutter regardless of marker state — preview-only view
+        mode shows no editor lines for the markers to align with."""
+        self._suppressed = suppressed
+        self._sync_display()
+
+    def _sync_display(self) -> None:
+        self.display = bool(self._markers) and not self._suppressed
+
+    def render_line(self, y: int) -> Strip:
+        width = self.size.width
+        if not self._markers or self._editor is None:
+            return Strip.blank(width, EMPTY_STYLE)
+        line_number = _document_line_at(self, self._editor, y)
+        marker = self._markers.get(line_number) if line_number is not None else None
+        if marker is None:
+            return Strip.blank(width, EMPTY_STYLE)
+        glyph, style = self._GLYPHS[marker]
+        return Strip([Segment(glyph, Style.parse(style))]).adjust_cell_length(
+            width, EMPTY_STYLE
+        )
+
+
 class EditorPanel(Horizontal):
     """One open file: a code ``TextArea`` inside its own subtab, with an
-    optional ``BlameGutter`` on its left (``ctrl+b``) and, for markdown
+    optional ``BlameGutter`` on its left (``ctrl+b``), a ``ChangeGutter``
+    of VCS line markers beside the code, and, for markdown
     files, a rendered ``Markdown`` preview on its right (``ctrl+r``).
 
     Owns the file path, the dirty flag, and the auto-save: an edit schedules
@@ -204,6 +291,9 @@ class EditorPanel(Horizontal):
         # horizontal layout; hidden until ctrl+f
         yield EditorSearchBar()
         yield BlameGutter()
+        # VCS change markers, always on (JetBrains-style) — right beside the
+        # code, hidden while the file has no changes vs HEAD
+        yield ChangeGutter()
         # no tooltip on the TextArea, same as the commit-message editors: a
         # tooltip popping over a large editing surface is intrusive
         yield TextArea(show_line_numbers=True, soft_wrap=False, tab_behavior="indent")
@@ -228,11 +318,18 @@ class EditorPanel(Horizontal):
             editor.language = None
         gutter = self.query_one(BlameGutter)
         gutter.attach(editor)
+        markers = self.query_one(ChangeGutter)
+        markers.attach(editor)
         self.query_one(EditorSearchBar).attach(editor)
         # soft wrap is off, so one document line is one visual line and the
-        # gutter only has to follow the editor's vertical scroll
-        self.watch(editor, "scroll_y", lambda _: gutter.refresh(), init=False)
+        # gutters only have to follow the editor's vertical scroll
+        def follow_scroll(_: float) -> None:
+            gutter.refresh()
+            markers.refresh()
+
+        self.watch(editor, "scroll_y", follow_scroll, init=False)
         self._update_title()
+        self._load_markers()
 
     # ---- save ----------------------------------------------------------------------
 
@@ -250,6 +347,9 @@ class EditorPanel(Horizontal):
             self.notify(str(error), severity="error", title="Explorer")
             return False
         self._set_buffer_dirty(False)
+        # the save may have changed lines — recompute the change markers so
+        # the gutter tracks the buffer (they diff the file on disk vs HEAD)
+        self._load_markers()
         if self.annotate:
             # the save may have moved lines — re-blame the file so the
             # gutter lines up with the buffer again
@@ -294,6 +394,7 @@ class EditorPanel(Horizontal):
             # renamed away from markdown — nothing to preview anymore
             self._set_view_mode("editor")
         self._update_title()
+        self._load_markers()  # the diff is keyed to the path, like blame
         if self.annotate:
             self._load_blame()  # blame is keyed to the path
 
@@ -330,6 +431,32 @@ class EditorPanel(Horizontal):
             return
         if self.annotate:  # the toggle may have flipped off mid-request
             self.query_one(BlameGutter).set_blame(blame)
+
+    # ---- VCS change markers ------------------------------------------------------------
+
+    def refresh_markers(self) -> None:
+        """Recompute the change-marker gutter — called by the view when the
+        worktree changes under the editor (a commit or rollback clears the
+        markers even though the buffer itself never moved)."""
+        self._load_markers()
+
+    @work(exclusive=True, group="editor-markers")
+    async def _load_markers(self) -> None:
+        try:
+            rel = self.path.relative_to(self.app.repo_path)
+        except ValueError:
+            rel = self.path
+        try:
+            diff = await self.app.git.working_line_diff(str(rel))
+        except GitError:
+            # e.g. a repository without commits: HEAD doesn't resolve — the
+            # markers are ambient, so no notification, just no gutter
+            diff = ""
+        try:
+            gutter = self.query_one(ChangeGutter)
+        except NoMatches:
+            return  # the subtab closed while the diff ran (flush-on-close)
+        gutter.set_markers(parse_line_markers(diff))
 
     # ---- find in file ----------------------------------------------------------------
 
@@ -376,9 +503,10 @@ class EditorPanel(Horizontal):
         self.view_mode = mode
         self.query_one(TextArea).display = mode != "preview"
         self.query_one(".editor-preview").display = mode != "editor"
-        # blame annotations align with editor lines, which preview-only
-        # mode doesn't show — and neither has a text surface for the find bar
+        # blame annotations and change markers align with editor lines, which
+        # preview-only mode doesn't show — nor a text surface for the find bar
         self.query_one(BlameGutter).set_suppressed(mode == "preview")
+        self.query_one(ChangeGutter).set_suppressed(mode == "preview")
         if mode == "preview":
             self.query_one(EditorSearchBar).close()
         if mode != "editor":

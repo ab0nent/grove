@@ -484,7 +484,7 @@ class GroveApp(App):
             with TabPane(self._tab_title("2", "Log"), id="tab-log"):
                 yield LogView(self.git)
             with TabPane(self._tab_title("3", "Explorer"), id="tab-explorer"):
-                yield ExplorerView(self.repo_path)
+                yield ExplorerView(self.repo_path, self.git)
             with TabPane(self._tab_title("4", "Terminal"), id="tab-terminal"):
                 yield TerminalView(self.repo_path)
             with TabPane(self._tab_title("5", "Stash"), id="tab-stash"):

@@ -845,3 +845,134 @@ async def test_o_opens_commit_file_in_explorer(repo):
         editor = await wait_for_editor(view, pilot, repo / "b.txt")
         assert area_of(editor).text == "two\n"
         assert app.focused is area_of(editor)
+
+
+async def wait_for(pilot, predicate, message):
+    for _ in range(50):
+        if predicate():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(message)
+
+
+async def test_tree_marks_files_with_vcs_status_colors(repo):
+    from rich.style import Style
+
+    from grove.widgets.changes_list import STATUS_STYLES
+
+    (repo / "a.txt").write_text("one\nmore\nextra\n")  # modified vs HEAD
+    (repo / "new.txt").write_text("hi\n")  # untracked
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        tree = view.query_one(WorkTree)
+        await wait_for(pilot, lambda: tree._vcs_statuses, "statuses never loaded")
+        assert tree._vcs_statuses[repo / "a.txt"] == "M"
+        assert tree._vcs_statuses[repo / "new.txt"] == "?"
+        await wait_for(pilot, lambda: tree.root.children, "tree never populated")
+
+        def label_styles(name):
+            node = next(c for c in tree.root.children if c.data.path.name == name)
+            text = tree.render_label(node, Style(), Style())
+            return {span.style for span in text.spans}
+
+        # file names carry the Local Changes legend's colors; b.txt is clean
+        assert STATUS_STYLES["M"] in label_styles("a.txt")
+        assert STATUS_STYLES["?"] in label_styles("new.txt")
+        assert STATUS_STYLES["M"] not in label_styles("b.txt")
+
+        # the focused cursor row drops the tint: modified shares the cursor's
+        # exact $primary color, so the name would vanish into the background
+        assert tree.has_focus
+        node = next(c for c in tree.root.children if c.data.path.name == "a.txt")
+        tree.move_cursor(node)
+        await pilot.pause()
+        assert STATUS_STYLES["M"] not in label_styles("a.txt")
+
+
+async def test_editor_marks_changed_lines(repo):
+    from grove.widgets.editor_panel import ChangeGutter
+
+    # vs HEAD's "one\nmore\n": line 1 modified, line 3 added
+    (repo / "a.txt").write_text("one!\nmore\nthird\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        gutter = editor.query_one(ChangeGutter)
+        await wait_for(pilot, lambda: gutter._markers, "markers never loaded")
+        assert gutter._markers == {1: "M", 3: "A"}
+        assert gutter.display
+
+        # a clean file shows no marker gutter at all
+        view.open_path(repo / "b.txt")
+        editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
+        await pilot.pause(0.2)
+        assert not editor_b.query_one(ChangeGutter).display
+
+
+async def test_editor_markers_refresh_after_save(repo):
+    from grove.widgets.editor_panel import ChangeGutter
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        gutter = editor.query_one(ChangeGutter)
+        await pilot.pause(0.2)
+        assert not gutter.display  # clean file: no markers
+
+        await pilot.press("X")  # line 1 becomes "Xone"
+        await pilot.press("ctrl+s")  # save ahead of the autosave timer
+        await wait_for(pilot, lambda: gutter._markers, "markers never refreshed")
+        assert gutter._markers == {1: "M"}
+        assert gutter.display
+
+
+async def test_gutters_align_with_text_rows(repo):
+    from grove.widgets.editor_panel import ChangeGutter
+
+    (repo / "a.txt").write_text("one!\nmore\n")  # line 1 modified
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        area = area_of(editor)
+        gutter = editor.query_one(ChangeGutter)
+        await wait_for(pilot, lambda: gutter.display, "markers never loaded")
+        await pilot.pause()
+        # TextArea draws a tall border, so its first text row sits one row
+        # below its widget top — the gutters must render each line's cell on
+        # the row where the TextArea actually draws that line
+        top = area.content_region.y - gutter.region.y
+        assert top == 1  # the border row
+
+        def row_text(widget, y):
+            return "".join(segment.text for segment in widget.render_line(y))
+
+        assert "▎" not in row_text(gutter, top - 1)  # the border row stays blank
+        assert "▎" in row_text(gutter, top)  # line 1's marker, one row down
+
+        await pilot.press("ctrl+b")  # annotate on — same alignment contract
+        blame = editor.query_one(BlameGutter)
+        await wait_for(pilot, lambda: blame.display, "blame never loaded")
+        await pilot.pause()
+        assert row_text(blame, top - 1).strip() == ""
+        assert "not committed" in row_text(blame, top)  # line 1 is unsaved-edit blame
+
+
+async def test_editor_marks_deleted_lines(repo):
+    from grove.widgets.editor_panel import ChangeGutter
+
+    (repo / "a.txt").write_text("more\n")  # HEAD's first line deleted
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        editor = await wait_for_editor(view, pilot, repo / "a.txt")
+        gutter = editor.query_one(ChangeGutter)
+        await wait_for(pilot, lambda: gutter._markers, "markers never loaded")
+        assert gutter._markers == {1: "T"}  # deletion above the first line
