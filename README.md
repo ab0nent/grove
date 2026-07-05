@@ -117,7 +117,17 @@ uv sync                        # installs pyinstaller (dev dependency)
 uv run pyinstaller grove.spec  # → dist/grove
 ```
 
-The binary is platform-specific (build on the OS/arch you'll run it on) and
+An alternative [Nuitka](https://nuitka.net/) build compiles the app to C
+instead of bundling the interpreter; its options live as `# nuitka-project:`
+comments in `src/grove/__main__.py` (the `grove.spec` equivalent):
+
+```sh
+uv run python -m nuitka src/grove/__main__.py  # → build/nuitka/grove-nuitka
+```
+
+Both produce equivalent binaries; PyInstaller builds in seconds while Nuitka
+takes minutes (compiling C), so PyInstaller is the everyday choice. Either
+binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
 The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5`/`6` switch tabs (Local Changes /

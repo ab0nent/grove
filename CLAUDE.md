@@ -22,6 +22,7 @@ uv run pytest                            # run all tests
 uv run pytest tests/test_graph.py        # run one test file
 uv run pytest tests/test_app.py -k name  # run one test by name
 uv run pyinstaller grove.spec            # build single-file binary → dist/grove
+uv run python -m nuitka src/grove/__main__.py  # alt compile-to-C build → build/nuitka/grove-nuitka (options: nuitka-project comments in __main__.py)
 uv run ruff check src tests             # lint (line-length 100)
 ```
 
