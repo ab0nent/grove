@@ -99,6 +99,13 @@ async def test_single_click_selects_without_opening(repo):
         assert app.focused is tree
 
 
+def node_offset(tree, node):
+    """Widget-relative (x, y) of *node*'s row, however the tree is styled —
+    hard-coded row math breaks whenever a border or title row moves."""
+    shift = tree.content_region.offset - tree.region.offset
+    return (8 + shift.x, node.line - tree.scroll_offset.y + shift.y)
+
+
 async def test_real_mouse_clicks_end_to_end(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
@@ -108,13 +115,14 @@ async def test_real_mouse_clicks_end_to_end(repo):
             if tree.root.children:
                 break
             await pilot.pause(0.05)
-        # rows: repo root, a.txt, b.txt (.git filtered out) — offset is
-        # widget-relative, so the border shifts every row down by one
-        await pilot.click(tree, offset=(8, 2))  # single click: cursor only
+        target = tree.root.children[0]  # a.txt (b.txt after it, .git filtered out)
+        assert target.data.path.name == "a.txt"
+        await pilot.click(tree, offset=node_offset(tree, target))  # single: cursor only
         await pilot.pause(0.3)
         assert subtab_count(view) == 0
         assert app.focused is tree
-        await pilot.double_click(tree, offset=(8, 2))  # double click opens
+        assert tree.cursor_node is target
+        await pilot.double_click(tree, offset=node_offset(tree, target))  # double opens
         editor = await wait_for_editor(view, pilot, repo / "a.txt")
         await pilot.pause(0.1)
         assert app.focused is area_of(editor)
