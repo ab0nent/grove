@@ -90,6 +90,14 @@ brew install --cask font-jetbrains-mono
 Then choose `JetBrains Mono` in Terminal, iTerm2, Ghostty, WezTerm, or the
 JetBrains IDE terminal settings before running `uv run grove`.
 
+If you plan to enable the Explorer's `nerd_font_icons` setting (see
+[Explorer](#explorer)), install the Nerd Font-patched variant instead — same
+typeface, plus the icon glyphs:
+
+```sh
+brew install --cask font-jetbrains-mono-nerd-font
+```
+
 ## Build a standalone binary
 
 `grove.spec` builds a single self-contained executable with
@@ -288,13 +296,25 @@ Tree icons follow the file type — 🐍 Python, 📝 Markdown, 🔧 config file
 🙈 git files, 📖 READMEs, and so on — and a provably empty folder is marked
 with a dim `(empty)` suffix, so a collapsed folder tells you whether expanding
 it will show anything. The icons are emoji by default, which render in any
-terminal. If your terminal uses a [Nerd Font](https://www.nerdfonts.com/)-patched
-font, set `"nerd_font_icons": true` in `~/.config/grove/config.json` (or
-`$XDG_CONFIG_HOME/grove/config.json`) to get devicon-style glyphs with
-per-type colors instead, like `eza --icons` or an IDE's project tree — there,
-empty folders also get outline glyphs. The flag is read at startup; without a
-Nerd Font those glyphs render as empty boxes, which is why emoji stay the
-default.
+terminal. With a [Nerd Font](https://www.nerdfonts.com/)-patched font you can
+get devicon-style glyphs with per-type colors instead, like `eza --icons` or
+an IDE's project tree — there, empty folders also get outline glyphs. To
+enable them:
+
+1. Install a Nerd Font-patched font — for the recommended typeface:
+
+   ```sh
+   brew install --cask font-jetbrains-mono-nerd-font
+   ```
+
+2. Select it in your terminal profile (e.g. `JetBrainsMono Nerd Font` — it is
+   a separate font family, not a variant of the plain `JetBrains Mono`).
+   Without a Nerd Font in the terminal the glyphs render as empty boxes,
+   which is why emoji stay the default.
+
+3. Set `"nerd_font_icons": true` in `~/.config/grove/config.json` (or
+   `$XDG_CONFIG_HOME/grove/config.json`). The flag is read at startup and has
+   no UI toggle, so restart Grove afterwards.
 
 Search works at three levels. On the tree, `/` focuses a filter above it
 that narrows the tree to files whose name contains the typed text
