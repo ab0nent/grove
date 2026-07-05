@@ -11,7 +11,8 @@ in Local Changes through the auto-refresh poll, where they can be
 reviewed, committed, or rolled back like any other local change.
 
 Each open file lives in its own subtab on the editor side, like the IDE's
-editor tabs (and like the Terminal tab's sessions). A single click in
+editor tabs (and like the Terminal tab's sessions — the shared subtab
+framework is ``SubTabbedView`` in ``subtabs.py``). A single click in
 the tree only moves the cursor — there is no preview; ``enter`` on a
 file or a *double* click opens it in its own subtab (an already-open
 file just activates its subtab, never a duplicate) and steps into the
@@ -47,363 +48,52 @@ opens Find in Files — project-wide text search with match-case and
 file-extension filters whose chosen hit opens in an editor subtab at its
 line; both searches are plain read-only walks (``explorer_search.py``),
 never through ``GitService``.
+
+The tree itself is ``widgets/work_tree.py`` and the editor pane
+``widgets/editor_panel.py``; this module is the view that composes them
+and owns the file operations, the modals, and the subtab strip.
 """
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
-from typing import Iterable
 
-from rich.segment import Segment
-from rich.style import Style
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.css.query import NoMatches
-from textual.message import Message
-from textual.screen import ModalScreen
-from textual.strip import Strip
 from textual.timer import Timer
-from textual.widget import Widget
 from textual.widgets import (
     DirectoryTree,
     Input,
-    Markdown,
     Static,
     TabbedContent,
     TabPane,
     Tabs,
-    TextArea,
-    Tree,
 )
 from textual.widgets._tabbed_content import ContentTab
-from textual.widgets.text_area import LanguageDoesNotExist, Selection
 from textual.worker import get_current_worker
 
-from grove.git.models import BlameLine
-from grove.git.service import GitError
+from grove.views.subtabs import SubTabbedView
 from grove.widgets.confirm_modal import ConfirmModal
-from grove.widgets.diff_render import (
-    blame_annotation_width,
-    blame_author_width,
-    blame_cell,
-)
+from grove.widgets.editor_panel import EditorPanel
 from grove.widgets.explorer_search import (
     FILTER_LIMIT,
     MAX_FILE_BYTES,
     SEARCH_DEBOUNCE,
-    EditorSearchBar,
     FindInFilesModal,
     SearchHit,
     match_file_names,
 )
-from grove.widgets.file_icons import file_icon, folder_icons
-from grove.widgets.footer import GroveFooter
-
-EMPTY_STYLE = Style()
-
-# TextArea language per file suffix — only ever applied when the language is
-# actually available (the textual[syntax] extra), so a lean install just
-# degrades to plain text
-_LANGUAGES = {
-    ".py": "python",
-    ".pyi": "python",
-    ".md": "markdown",
-    ".markdown": "markdown",
-    ".json": "json",
-    ".toml": "toml",
-    ".yaml": "yaml",
-    ".yml": "yaml",
-    ".html": "html",
-    ".htm": "html",
-    ".css": "css",
-    ".js": "javascript",
-    ".mjs": "javascript",
-    ".cjs": "javascript",
-    ".ts": "javascript",
-    ".rs": "rust",
-    ".go": "go",
-    ".sql": "sql",
-    ".java": "java",
-    ".sh": "bash",
-    ".bash": "bash",
-    ".zsh": "bash",
-    ".xml": "xml",
-    ".svg": "xml",
-}
+from grove.widgets.file_name_modal import FileNameModal
+from grove.widgets.work_tree import WorkTree
 
 # refuse to open files past this size — a TUI editor is for source files,
 # and a runaway buffer would freeze the whole app (Find in Files shares the
 # cap, so it never surfaces a hit the editor would then refuse)
 _MAX_FILE_BYTES = MAX_FILE_BYTES
-
-
-def _dir_has_content(path: Path) -> bool:
-    """Whether a directory has any entries at all. An unreadable directory
-    counts as non-empty (contents unknown), so only a provably empty folder
-    ever gets the tree's ``(empty)`` marker."""
-    try:
-        return next(path.iterdir(), None) is not None
-    except OSError:
-        return True
-
-
-class FileNameModal(ModalScreen[str | None]):
-    """Prompt for a file name — dismisses with it, or None on cancel.
-
-    The name is required: confirming with an empty input does nothing.
-    Like the branch and session name modals, the prompt itself is the
-    confirmation for the operation it drives.
-    """
-
-    BINDINGS = [
-        # priority: the focused Input has its own hidden enter binding, which
-        # would otherwise win the key and keep "enter" out of the footer
-        Binding("enter", "confirm", "OK", priority=True,
-                tooltip="Confirm the file name"),
-        Binding("escape", "cancel", "Cancel",
-                tooltip="Close without touching any file"),
-    ]
-
-    DEFAULT_CSS = """
-    FileNameModal {
-        align: center middle;
-        background: $background 60%;
-    }
-    #file-name-modal {
-        width: 60;
-        height: auto;
-        border: round $primary;
-        border-title-color: $text;
-        padding: 1 2;
-        background: $surface;
-    }
-    #file-name-modal Input {
-        margin-top: 1;
-        background: $boost;
-    }
-    """
-
-    def __init__(self, summary: str, *, initial: str = "", title: str = "File name",
-                 placeholder: str = "File name") -> None:
-        super().__init__()
-        self.summary = summary
-        self.initial = initial
-        self.title_text = title
-        self.placeholder = placeholder
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="file-name-modal"):
-            yield Static(self.summary)
-            yield Input(
-                value=self.initial, placeholder=self.placeholder,
-                tooltip="The name, optionally with subdirectories — "
-                "enter confirms, esc cancels",
-            )
-            yield GroveFooter()
-
-    def on_mount(self) -> None:
-        self.query_one("#file-name-modal", Vertical).border_title = self.title_text
-        self.query_one(Input).focus()
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
-        self.action_confirm()
-
-    def action_confirm(self) -> None:
-        name = self.query_one(Input).value.strip()
-        if name:
-            self.dismiss(name)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
-
-class WorkTree(DirectoryTree):
-    """The repository work tree, minus the ``.git`` directory itself.
-
-    Carries the file-management keys; the operations themselves live on
-    ``ExplorerView``, which owns the modals and the editor fix-ups.
-    """
-
-    BINDINGS = [
-        Binding("n", "new_file", "New file",
-                tooltip="Create a new file in the selected directory "
-                "(subdirectories in the name are created as needed)"),
-        Binding("d", "new_folder", "New folder",
-                tooltip="Create a new folder in the selected directory "
-                "(nested folders in the name are created as needed)"),
-        Binding("m", "rename_entry", "Rename",
-                tooltip="Rename the selected file or directory"),
-        Binding("x", "delete_entry", "Delete",
-                tooltip="Delete the selected file or empty directory from disk "
-                "(asks to confirm)"),
-        Binding("slash", "filter_tree", "Filter",
-                tooltip="Filter the tree to files whose name contains the "
-                "typed text (case-insensitive) — esc in the filter clears it"),
-        Binding("f", "find_in_files", "Find in files",
-                tooltip="Search for text across the project's files, with "
-                "match-case and file-extension filters — the chosen match "
-                "opens in the editor at its line"),
-    ]
-
-    # the click chain behind the next selection event (0 keyboard, 1 single
-    # click, 2+ double click) — Tree's messages don't say, and each click of
-    # a double click produces its own FileSelected
-    _click_chain = 0
-
-    # what the name filter left visible (files to show, directories leading
-    # to them) — None while no filter is active. Built by ExplorerView's
-    # filter worker from a walk of the work tree, so filter_paths stays a
-    # cheap membership test however often directory loads call it.
-    _name_filter: tuple[set[Path], set[Path]] | None = None
-
-    def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
-        entries = [path for path in paths if path.name != ".git"]
-        if self._name_filter is None:
-            return entries
-        files, dirs = self._name_filter
-        return [path for path in entries
-                if (path in dirs if path.is_dir() else path in files)]
-
-    def set_name_filter(self, sets: tuple[set[Path], set[Path]] | None) -> None:
-        self._name_filter = sets
-
-    @property
-    def filter_active(self) -> bool:
-        return self._name_filter is not None
-
-    @work(exclusive=True, group="tree-filter-expand")
-    async def expand_matches(self) -> None:
-        """Expand every directory the name filter left visible — each one
-        leads to a match, so the filtered tree shows its results at once.
-        Bounded, and bails out if the filter is cleared mid-walk."""
-        expanded = 0
-        queue = [self.root]
-        while queue and expanded < 400 and self._name_filter is not None:
-            node = queue.pop(0)
-            if node.data is None or not node.allow_expand:
-                continue
-            try:
-                # same guard as reveal: an auto-refresh reload can orphan the
-                # load queue mid-walk — bail out rather than hang
-                async with asyncio.timeout(2.0):
-                    await self._add_to_load_queue(node)
-            except TimeoutError:
-                return
-            node.expand()
-            expanded += 1
-            queue.extend(node.children)
-
-    def render_label(self, node, base_style, style):
-        # per-file-type icons (file_icons.py): emoji by default, Nerd Font
-        # glyphs with colors behind the config flag. The base renderer reads
-        # the ICON_* class attributes off self, so setting them as instance
-        # attributes just before delegating swaps the icon for exactly this
-        # node while keeping all of the base label styling.
-        entry = node.data
-        color: str | None = None
-        empty = False
-        if entry is not None:
-            nerd = self.app.config.nerd_font_icons
-            if node.allow_expand:
-                empty = not _dir_has_content(entry.path)
-                self.ICON_NODE, self.ICON_NODE_EXPANDED = folder_icons(nerd=nerd, empty=empty)
-            else:
-                self.ICON_FILE, color = file_icon(entry.path.name, nerd=nerd)
-        text = super().render_label(node, base_style, style)
-        if color is not None and self.is_mounted:  # unmounted: no icon prefix yet
-            text.stylize(color, 0, len(self.ICON_FILE.rstrip()))
-        if empty:
-            # a collapsed folder gives no other clue whether expanding it
-            # would show anything (Nerd Font mode also outlines the icon)
-            text.append(" (empty)", "dim")
-        return text
-
-    def _on_click(self, event) -> None:
-        # runs alongside Tree's own _on_click (every MRO handler is
-        # dispatched), which does the actual selecting — this only remembers
-        # how the coming FileSelected was produced
-        self._click_chain = event.chain
-
-    def consume_click(self) -> int:
-        """The click chain behind the next selection event: 0 for keyboard,
-        1 for a single click, 2+ for a double click."""
-        chain, self._click_chain = self._click_chain, 0
-        return chain
-
-    @property
-    def cursor_path(self) -> Path | None:
-        node = self.cursor_node
-        return None if node is None or node.data is None else node.data.path
-
-    def action_new_file(self) -> None:
-        self.query_ancestor(ExplorerView).new_file(self.cursor_path)
-
-    def action_new_folder(self) -> None:
-        self.query_ancestor(ExplorerView).new_folder(self.cursor_path)
-
-    def action_rename_entry(self) -> None:
-        self.query_ancestor(ExplorerView).rename_entry(self.cursor_path)
-
-    def action_delete_entry(self) -> None:
-        self.query_ancestor(ExplorerView).delete_entry(self.cursor_path)
-
-    def action_filter_tree(self) -> None:
-        self.query_ancestor(ExplorerView).focus_filter()
-
-    def action_find_in_files(self) -> None:
-        self.query_ancestor(ExplorerView).find_in_files()
-
-    @work
-    async def reveal(self, path: Path) -> None:
-        """Expand the tree down to *path*, move the cursor onto it, and focus
-        the tree — the locate control. Directory contents load lazily on a
-        queue, so each level is awaited before its child can be looked up."""
-        try:
-            parts = path.resolve().relative_to(Path(self.path).resolve()).parts
-        except ValueError:
-            return  # not under the work tree
-        node = self.root
-        for part in parts:
-            if node.data is None or not node.allow_expand:
-                return
-            try:
-                # the timeout covers an auto-refresh reload orphaning the
-                # load queue mid-reveal — bail out rather than hang
-                async with asyncio.timeout(2.0):
-                    await self._add_to_load_queue(node)
-            except TimeoutError:
-                return
-            node.expand()
-            child = next(
-                (c for c in node.children
-                 if c.data is not None and c.data.path.name == part),
-                None,
-            )
-            if child is None:
-                return  # gone from disk (deleted or renamed outside)
-            node = child
-        self.move_cursor(node)
-        self.focus()
-
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("rename_entry", "delete_entry"):
-            path = self.cursor_path
-            # the repo root itself can't be renamed or deleted
-            if path is None or path == Path(self.path):
-                return None
-        return True
-
-    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
-        # the m/x gate above follows the cursor, but check_action results are
-        # only re-evaluated on an explicit refresh — without this the footer
-        # keeps the key set computed at focus time (e.g. rename/delete stay
-        # hidden after moving off the root, or visible after moving onto it)
-        self.screen.refresh_bindings()
 
 
 class _EditorTab(ContentTab):
@@ -459,384 +149,11 @@ class _TabControls(Static):
         self.query_ancestor(ExplorerView).close_all()
 
 
-class BlameGutter(Widget):
-    """Per-line git blame beside the editor — JetBrains "Annotate".
+class ExplorerView(SubTabbedView, Horizontal):
+    TABS_ID = "editor-tabs"
+    PLACEHOLDER_ID = "editor-placeholder"
+    PANE_PREFIX = "edit-"
 
-    Renders one annotation cell (date, author, sha) per visible document
-    line, in the same format as the diff panels' blame gutter, kept in step
-    with the editor's vertical scroll. The blame data comes from the
-    read-only ``GitService.blame`` of the file *on disk*, which the panel
-    saves before every (re)load, so line numbers always match the buffer.
-    Hidden entirely while annotations are off.
-    """
-
-    DEFAULT_CSS = """
-    BlameGutter {
-        width: auto;
-        height: 1fr;
-    }
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.display = False
-        self._blame: dict[int, BlameLine] | None = None
-        self._suppressed = False
-        self._author_width = 0
-        self._editor: TextArea | None = None
-
-    def attach(self, editor: TextArea) -> None:
-        """The sibling TextArea whose scroll position drives the gutter."""
-        self._editor = editor
-
-    def set_blame(self, blame: dict[int, BlameLine] | None) -> None:
-        self._blame = blame
-        if blame is not None:
-            self._author_width = blame_author_width(blame)
-            self.styles.width = blame_annotation_width(self._author_width)
-        self._sync_display()
-        self.refresh()
-
-    def set_suppressed(self, suppressed: bool) -> None:
-        """Hide the gutter regardless of blame state — preview-only view
-        mode shows no editor lines for the annotations to align with."""
-        self._suppressed = suppressed
-        self._sync_display()
-
-    def _sync_display(self) -> None:
-        self.display = self._blame is not None and not self._suppressed
-
-    def render_line(self, y: int) -> Strip:
-        width = self.size.width
-        if self._blame is None or self._editor is None:
-            return Strip.blank(width, EMPTY_STYLE)
-        line_number = round(self._editor.scroll_y) + y + 1  # blame is 1-based
-        text = blame_cell(self._blame.get(line_number), self._author_width)
-        segments = [
-            Segment(segment.text, segment.style or EMPTY_STYLE, segment.control)
-            for segment in text.render(self.app.console)
-        ]
-        return Strip(segments).adjust_cell_length(width, EMPTY_STYLE)
-
-
-class EditorPanel(Horizontal):
-    """One open file: a code ``TextArea`` inside its own subtab, with an
-    optional ``BlameGutter`` on its left (``ctrl+b``) and, for markdown
-    files, a rendered ``Markdown`` preview on its right (``ctrl+r``).
-
-    Owns the file path, the dirty flag, and the auto-save: an edit schedules
-    a save shortly after typing stops, and ``flush`` saves immediately at
-    the leave/close/rename/quit boundaries so a buffer is never silently
-    dropped.
-    """
-
-    AUTOSAVE_DELAY = 1.0  # seconds after the last keystroke
-
-    # markdown view modes, in ctrl+r cycling order — the same three layouts
-    # as the IDE's markdown editor control
-    VIEW_MODES = ("editor", "split", "preview")
-
-    BINDINGS = [
-        # priority: a focused TextArea would otherwise swallow the keys
-        # (ctrl+w is TextArea's delete-word-left, which keeps its
-        # ctrl+backspace / alt+backspace aliases)
-        # hidden: auto-save makes a Save key redundant, but the keystroke is
-        # kept as a no-op-when-clean flush for muscle memory
-        Binding("ctrl+s", "save", "Save", show=False, priority=True,
-                tooltip="Save the file now (edits also save themselves a moment "
-                "after you stop typing)"),
-        Binding("ctrl+w", "close", "Close tab", priority=True,
-                tooltip="Close this file's tab, saving any pending edit first"),
-        Binding("ctrl+b", "toggle_annotate", "Annotate", priority=True,
-                tooltip="Toggle per-line git blame annotations beside the code "
-                "(date, author, commit — JetBrains Annotate)"),
-        Binding("ctrl+f", "find", "Find", priority=True,
-                tooltip="Find text in this file — enter or ↓ jumps to the next "
-                "match, ↑ to the previous, with a match-case toggle; esc "
-                "closes the find bar"),
-        # markdown files only (see check_action)
-        Binding("ctrl+r", "cycle_view", "View", priority=True,
-                tooltip="Cycle the markdown view between the text editor, "
-                "editor and rendered preview side by side, and preview alone"),
-        Binding("escape", "leave", "To tree", priority=True,
-                tooltip="Save any pending edit and return focus to the file tree "
-                "(the file stays open)"),
-    ]
-
-    class DirtyChanged(Message):
-        """The buffer's dirty state flipped — the view syncs the tab label."""
-
-        def __init__(self, editor: EditorPanel) -> None:
-            self.editor = editor
-            super().__init__()
-
-    def __init__(self, path: Path, text: str) -> None:
-        super().__init__()
-        self.path = path
-        self._text = text
-        self.dirty = False
-        self.annotate = False
-        self.view_mode = "editor"
-        self._save_timer: Timer | None = None
-
-    def compose(self) -> ComposeResult:
-        # the find bar docks above the editor regardless of this panel's
-        # horizontal layout; hidden until ctrl+f
-        yield EditorSearchBar()
-        yield BlameGutter()
-        # no tooltip on the TextArea, same as the commit-message editors: a
-        # tooltip popping over a large editing surface is intrusive
-        yield TextArea(show_line_numbers=True, soft_wrap=False, tab_behavior="indent")
-        # the rendered markdown, hidden until a view mode asks for it — always
-        # composed (cheap while empty) so a rename onto .md just works. No
-        # tooltip, for the same reason as the TextArea: it's a large reading
-        # surface the pointer lives on.
-        preview = VerticalScroll(Markdown(), classes="editor-preview")
-        preview.display = False
-        yield preview
-
-    def on_mount(self) -> None:
-        editor = self.query_one(TextArea)
-        with self.prevent(TextArea.Changed):  # loading is not an edit
-            editor.load_text(self._text)
-        language = _LANGUAGES.get(self.path.suffix.lower())
-        try:
-            editor.language = language if language in editor.available_languages else None
-        except LanguageDoesNotExist:
-            # tree-sitter is importable but this language's package isn't
-            # (a partial syntax install) — degrade to plain text, don't crash
-            editor.language = None
-        gutter = self.query_one(BlameGutter)
-        gutter.attach(editor)
-        self.query_one(EditorSearchBar).attach(editor)
-        # soft wrap is off, so one document line is one visual line and the
-        # gutter only has to follow the editor's vertical scroll
-        self.watch(editor, "scroll_y", lambda _: gutter.refresh(), init=False)
-        self._update_title()
-
-    # ---- save ----------------------------------------------------------------------
-
-    def flush(self) -> bool:
-        """Save any pending edit right now; True when the buffer is clean."""
-        self._cancel_autosave()
-        if not self.dirty:
-            return True
-        # the document reassembles with its detected newline style, so a CRLF
-        # file round-trips unchanged; write bytes to skip any re-translation
-        text = self.query_one(TextArea).text
-        try:
-            self.path.write_bytes(text.encode("utf-8"))
-        except OSError as error:
-            self.notify(str(error), severity="error", title="Explorer")
-            return False
-        self._set_buffer_dirty(False)
-        if self.annotate:
-            # the save may have moved lines — re-blame the file so the
-            # gutter lines up with the buffer again
-            self._load_blame()
-        if self.view_mode != "editor":
-            # the preview rides the auto-save debounce: it re-renders a
-            # moment after typing stops, not on every keystroke
-            self._refresh_preview()
-        return True
-
-    def discard(self) -> None:
-        """Forget the pending edit — used when the file itself was deleted,
-        where a flush would recreate it."""
-        self._cancel_autosave()
-        self._set_buffer_dirty(False)
-
-    def action_save(self) -> None:
-        self.flush()
-
-    def on_text_area_changed(self, event: TextArea.Changed) -> None:
-        event.stop()
-        self._set_buffer_dirty(True)
-        # save AUTOSAVE_DELAY after the *last* keystroke, not the first
-        self._cancel_autosave()
-        self._save_timer = self.set_timer(self.AUTOSAVE_DELAY, self.flush)
-
-    def _cancel_autosave(self) -> None:
-        if self._save_timer is not None:
-            self._save_timer.stop()
-            self._save_timer = None
-
-    def _set_buffer_dirty(self, dirty: bool) -> None:
-        if dirty != self.dirty:
-            self.dirty = dirty
-            self._update_title()
-            self.post_message(self.DirtyChanged(self))
-
-    def retarget(self, path: Path) -> None:
-        """Follow the open file to its new path after a rename."""
-        self.path = path
-        if not self.is_markdown and self.view_mode != "editor":
-            # renamed away from markdown — nothing to preview anymore
-            self._set_view_mode("editor")
-        self._update_title()
-        if self.annotate:
-            self._load_blame()  # blame is keyed to the path
-
-    # ---- annotate (git blame) --------------------------------------------------------
-
-    def action_toggle_annotate(self) -> None:
-        """Toggle the blame gutter — like ``a`` on the diff panels, but for
-        the whole file being edited."""
-        if self.annotate:
-            self.annotate = False
-            self.query_one(BlameGutter).set_blame(None)
-            return
-        # blame reads the file on disk, so any pending edit is saved first
-        # (annotate is still off here, so the flush can't double-load; a
-        # failed save just annotates the last-saved content)
-        self.flush()
-        self.annotate = True
-        self._load_blame()
-
-    @work(exclusive=True, group="editor-blame")
-    async def _load_blame(self) -> None:
-        try:
-            rel = self.path.relative_to(self.app.repo_path)
-        except ValueError:
-            rel = self.path
-        try:
-            blame = await self.app.git.blame(str(rel))
-        except GitError as error:
-            # e.g. an untracked file: git has no history to annotate
-            self.annotate = False
-            self.query_one(BlameGutter).set_blame(None)
-            self.notify(error.stderr.strip() or str(error),
-                        severity="error", title="git blame")
-            return
-        if self.annotate:  # the toggle may have flipped off mid-request
-            self.query_one(BlameGutter).set_blame(blame)
-
-    # ---- find in file ----------------------------------------------------------------
-
-    def action_find(self) -> None:
-        """Open the in-file find bar, prefilled from a single-line selection
-        (a kept query from last time still works otherwise)."""
-        editor = self.query_one(TextArea)
-        selected = editor.selected_text
-        prefill = selected if selected and "\n" not in selected else None
-        self.query_one(EditorSearchBar).open_bar(prefill)
-
-    def on_editor_search_bar_closed(self, event: EditorSearchBar.Closed) -> None:
-        event.stop()
-        self.focus_editor()
-
-    def goto(self, line: int, start: int, end: int) -> None:
-        """Select a match — 1-based line, 0-based column span — and scroll
-        it into view; out-of-range values are clamped, since the buffer may
-        have moved under a search result."""
-        editor = self.query_one(TextArea)
-        row = max(0, min(line - 1, editor.document.line_count - 1))
-        width = len(editor.document.get_line(row))
-        editor.selection = Selection((row, min(start, width)), (row, min(end, width)))
-        editor.scroll_cursor_visible(center=True)
-
-    # ---- markdown view modes (editor / split / preview) -------------------------------
-
-    @property
-    def is_markdown(self) -> bool:
-        return _LANGUAGES.get(self.path.suffix.lower()) == "markdown"
-
-    def action_cycle_view(self) -> None:
-        """Cycle editor → editor + preview → preview for markdown files —
-        the IDE's markdown editor layout control."""
-        if not self.is_markdown:
-            return
-        modes = self.VIEW_MODES
-        self._set_view_mode(modes[(modes.index(self.view_mode) + 1) % len(modes)])
-        # focus follows the visible surface (the TextArea just hid under
-        # preview-only mode, and hidden widgets can't keep focus)
-        self.focus_editor()
-
-    def _set_view_mode(self, mode: str) -> None:
-        self.view_mode = mode
-        self.query_one(TextArea).display = mode != "preview"
-        self.query_one(".editor-preview").display = mode != "editor"
-        # blame annotations align with editor lines, which preview-only
-        # mode doesn't show — and neither has a text surface for the find bar
-        self.query_one(BlameGutter).set_suppressed(mode == "preview")
-        if mode == "preview":
-            self.query_one(EditorSearchBar).close()
-        if mode != "editor":
-            self._refresh_preview()
-        self._update_title()
-        # the annotate/view gates in check_action depend on the mode, and
-        # gates are only re-evaluated on an explicit refresh
-        self.screen.refresh_bindings()
-
-    def _refresh_preview(self) -> None:
-        # Markdown.update returns an AwaitComplete that schedules itself —
-        # nothing to await here
-        self.query_one(Markdown).update(self.query_one(TextArea).text)
-
-    def on_markdown_link_clicked(self, event: Markdown.LinkClicked) -> None:
-        """Links in the preview work like the IDE's: web links open in the
-        browser, links to repository files open in their own subtab, and
-        anchors scroll the preview."""
-        event.stop()
-        href = event.href
-        if href.startswith(("http://", "https://")):
-            self.app.open_url(href)
-            return
-        if href.startswith("#"):
-            self.query_one(Markdown).goto_anchor(href[1:])
-            return
-        target = (self.path.parent / href.split("#", 1)[0]).resolve()
-        if target.is_file() and target.is_relative_to(self.app.repo_path):
-            self.query_ancestor(ExplorerView).open_path(target)
-        else:
-            self.notify(f"Can't open link target {href!r}",
-                        severity="warning", title="Explorer")
-
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "cycle_view" and not self.is_markdown:
-            return None  # nothing to preview — hide the key entirely
-        if action in ("toggle_annotate", "find") and self.view_mode == "preview":
-            return None  # no editor lines to annotate or search
-        return True
-
-    def _update_title(self) -> None:
-        try:
-            name = self.path.relative_to(self.app.repo_path)
-        except ValueError:
-            name = self.path
-        self.border_title = str(name)
-        mode = {"split": "editor + preview", "preview": "preview"}.get(self.view_mode, "")
-        dirty = "● modified" if self.dirty else ""
-        self.border_subtitle = " · ".join(part for part in (dirty, mode) if part)
-
-    # ---- focus / close ---------------------------------------------------------------
-
-    def action_leave(self) -> None:
-        bar = self.query_one(EditorSearchBar)
-        if bar.display:
-            # this priority binding wins escape even while the find bar has
-            # focus (priority resolves App-down — see the gotchas), so the
-            # bar's close lives here: the first escape closes it (its Closed
-            # handler restores focus to the editor), the next leaves to the
-            # tree
-            bar.close()
-            return
-        self.flush()
-        # the sibling tree inside the same ExplorerView, like CommitPanel's leave
-        self.query_ancestor(ExplorerView).focus_tree()
-
-    def action_close(self) -> None:
-        self.query_ancestor(ExplorerView).close_editor(self)
-
-    def focus_editor(self) -> None:
-        if self.view_mode == "preview":
-            # the TextArea is hidden — the scrollable preview takes its place
-            self.query_one(".editor-preview").focus()
-        else:
-            self.query_one(TextArea).focus()
-
-
-class ExplorerView(Horizontal):
     BINDINGS = [
         # active only while the subtab strip has focus (see check_action), so
         # they never collide with the tree's x (delete) and n (new file)
@@ -858,7 +175,6 @@ class ExplorerView(Horizontal):
     def __init__(self, repo_path: Path) -> None:
         super().__init__()
         self.repo_path = repo_path
-        self._counter = 0        # subtab numbers only go up, so ids never collide
         self._opening: set[Path] = set()  # files mid-mount (guards double-open)
         self._filter_timer: Timer | None = None
 
@@ -888,9 +204,6 @@ class ExplorerView(Horizontal):
             )
             yield placeholder
             yield TabbedContent(id="editor-tabs")
-
-    def on_mount(self) -> None:
-        self._update_placeholder()
 
     # ---- opening files ---------------------------------------------------------------
 
@@ -953,12 +266,11 @@ class ExplorerView(Horizontal):
     async def _add_editor(self, path: Path, text: str,
                           location: tuple[int, int, int] | None = None) -> None:
         try:
-            self._counter += 1
-            pane_id = f"edit-{self._counter}"
+            pane_id = self._next_pane_id()
             editor = EditorPanel(path, text)
             pane = TabPane(self._tab_label(pane_id, path.name, dirty=False),
                            editor, id=pane_id)
-            tabs = self.query_one("#editor-tabs", TabbedContent)
+            tabs = self._tabs
             await tabs.add_pane(pane)
             # give the label's ✕ its close-without-activating behavior —
             # see _EditorTab for why this is a class swap
@@ -978,7 +290,7 @@ class ExplorerView(Horizontal):
         pane = editor.query_ancestor(TabPane)
         if pane is None or not pane.id:
             return
-        self.query_one("#editor-tabs", TabbedContent).active = pane.id
+        self._tabs.active = pane.id
         editor.focus_editor()
 
     # ---- closing subtabs ---------------------------------------------------------------
@@ -1004,9 +316,8 @@ class ExplorerView(Horizontal):
     def close_pane(self, pane_id: str) -> None:
         """Close one subtab by pane id — the ✕ on the subtab's own label,
         routed here through ``GroveApp.action_close_editor_tab``."""
-        tabs = self.query_one("#editor-tabs", TabbedContent)
         try:
-            editor = tabs.get_pane(pane_id).query_one(EditorPanel)
+            editor = self._tabs.get_pane(pane_id).query_one(EditorPanel)
         except (ValueError, NoMatches):
             return  # already closing (a second click racing the removal)
         if not editor.flush():
@@ -1020,45 +331,21 @@ class ExplorerView(Horizontal):
         pane_ids = [pane.id for pane in self.query("#editor-tabs TabPane") if pane.id]
         self._remove_panes(pane_ids)
 
-    @work
-    async def _remove_panes(self, pane_ids: list[str]) -> None:
-        tabs = self.query_one("#editor-tabs", TabbedContent)
-        # only pull focus around if it was inside a removed subtab — closing
-        # from the strip or the ✕ controls must not yank focus elsewhere
-        focused = self.app.focused
-        refocus = False
-        for pane_id in pane_ids:
-            try:
-                pane = tabs.get_pane(pane_id)
-            except (ValueError, NoMatches):
-                continue  # already gone (a delete racing a close)
-            if focused is not None and (
-                focused is pane or pane in focused.ancestors_with_self
-            ):
-                refocus = True
-            await tabs.remove_pane(pane_id)
-        self._update_placeholder()
-        if refocus:
-            self.focus_pane()
-
-    def _update_placeholder(self) -> None:
-        has_tabs = bool(self.query("#editor-tabs TabPane"))
-        self.query_one("#editor-placeholder", Static).display = not has_tabs
-        self.query_one("#editor-tabs", TabbedContent).display = has_tabs
-        self.query_one(_TabControls).display = has_tabs
+    def _update_placeholder(self) -> bool:
+        has_panes = super()._update_placeholder()
+        self.query_one(_TabControls).display = has_panes
+        return has_panes
 
     # ---- wiring -------------------------------------------------------------------------
 
     @property
     def active_editor(self) -> EditorPanel | None:
-        tabs = self.query_one("#editor-tabs", TabbedContent)
-        if not tabs.active:
+        pane = self._active_pane()
+        if pane is None:
             return None
         try:
-            return tabs.get_pane(tabs.active).query_one(EditorPanel)
-        except (ValueError, NoMatches):
-            # mid-removal: the strip still names the pane but it's unmounted —
-            # the footer's bindings refresh calls check_action in that window
+            return pane.query_one(EditorPanel)
+        except NoMatches:
             return None
 
     def _editor_for(self, path: Path) -> EditorPanel | None:
@@ -1093,9 +380,8 @@ class ExplorerView(Horizontal):
         pane = editor.query_ancestor(TabPane)
         if pane is None or not pane.id:
             return
-        tabs = self.query_one("#editor-tabs", TabbedContent)
         try:
-            tab = tabs.get_tab(pane.id)
+            tab = self._tabs.get_tab(pane.id)
         except (ValueError, NoMatches):
             return  # the subtab closed while the message was in flight
         tab.label = self._tab_label(pane.id, editor.path.name, editor.dirty)
@@ -1103,13 +389,6 @@ class ExplorerView(Horizontal):
             f"{self._display(editor.path)} — the ✕ closes this tab; a pending "
             "edit is saved first, so nothing is lost"
         )
-
-    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        # inner subtab activations are this view's business — don't let them
-        # bubble to GroveApp's outer-tab handler. Focus is deliberately left
-        # alone: arrowing along the strip previews files, and enter (or a
-        # click into the editor) moves into one.
-        event.stop()
 
     def action_focus_editor(self) -> None:
         editor = self.active_editor

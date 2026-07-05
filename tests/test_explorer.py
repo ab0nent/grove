@@ -3,14 +3,10 @@
 from textual.widgets import DataTable, Input, Markdown, TabbedContent, TextArea, Tree
 
 from grove.app import GroveApp
-from grove.views.explorer_view import (
-    BlameGutter,
-    EditorPanel,
-    ExplorerView,
-    FileNameModal,
-    WorkTree,
-    _TabControls,
-)
+from grove.views.explorer_view import ExplorerView, _TabControls
+from grove.widgets.editor_panel import BlameGutter, EditorPanel
+from grove.widgets.file_name_modal import FileNameModal
+from grove.widgets.work_tree import WorkTree
 from grove.widgets.confirm_modal import ConfirmModal
 
 

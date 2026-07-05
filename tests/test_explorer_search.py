@@ -4,7 +4,7 @@ from textual.widgets import Checkbox, Input, Static, TextArea
 from textual.widgets.text_area import Selection
 
 from grove.app import GroveApp
-from grove.views.explorer_view import WorkTree
+from grove.widgets.work_tree import WorkTree
 from grove.widgets.explorer_search import (
     EditorSearchBar,
     FindInFilesModal,

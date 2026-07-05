@@ -14,6 +14,9 @@ bindings work: ``n`` new, ``m`` rename, ``x`` close, ``enter`` back into the
 shell — plus the app-level tab and quit keys as everywhere else. A session
 whose shell exits (``exit``, ``ctrl+d``) closes its tab by itself; activating
 the Terminal tab with no sessions left opens a fresh one.
+
+The subtab plumbing (pane ids, placeholder, focus-preserving removal) is
+the shared ``SubTabbedView`` framework, common with the Explorer tab.
 """
 
 from __future__ import annotations
@@ -27,11 +30,16 @@ from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.widgets import Static, TabbedContent, TabPane, Tabs
 
+from grove.views.subtabs import SubTabbedView
 from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.terminal import SessionNameModal, Terminal
 
 
-class TerminalView(Vertical):
+class TerminalView(SubTabbedView, Vertical):
+    TABS_ID = "term-tabs"
+    PLACEHOLDER_ID = "term-placeholder"
+    PANE_PREFIX = "term-session-"
+
     BINDINGS = [
         Binding("n", "new_session", "New session",
                 tooltip="Open a new shell session in another tab "
@@ -49,8 +57,7 @@ class TerminalView(Vertical):
     def __init__(self, repo_path: Path) -> None:
         super().__init__()
         self.repo_path = repo_path
-        self._counter = 0  # session numbers only ever go up, so ids never collide
-        self._adding = 0   # sessions currently being mounted (guards double-spawn)
+        self._adding = 0  # sessions currently being mounted (guards double-spawn)
 
     def compose(self) -> ComposeResult:
         placeholder = Static(
@@ -60,9 +67,6 @@ class TerminalView(Vertical):
         placeholder.tooltip = "The Terminal tab is empty — press n to open a shell session"
         yield placeholder
         yield TabbedContent(id="term-tabs")
-
-    def on_mount(self) -> None:
-        self._update_placeholder()
 
     # ---- session lifecycle -------------------------------------------------------
 
@@ -81,11 +85,10 @@ class TerminalView(Vertical):
     @work
     async def _add_session(self) -> None:
         try:
-            self._counter += 1
+            pane_id = self._next_pane_id()
             terminal = Terminal(self.repo_path)
-            pane = TabPane(f"Session {self._counter}", terminal,
-                           id=f"term-session-{self._counter}")
-            tabs = self.query_one("#term-tabs", TabbedContent)
+            pane = TabPane(f"Session {self._pane_counter}", terminal, id=pane_id)
+            tabs = self._tabs
             await tabs.add_pane(pane)
             self._update_placeholder()
             tabs.active = pane.id
@@ -101,7 +104,8 @@ class TerminalView(Vertical):
 
         def on_result(confirmed: bool | None) -> None:
             if confirmed:
-                self._remove_pane(pane.id)
+                # removal unmounts the Terminal, which closes its pty
+                self._remove_panes([pane.id])
 
         self.app.push_screen(
             ConfirmModal(
@@ -112,24 +116,6 @@ class TerminalView(Vertical):
             on_result,
         )
 
-    @work
-    async def _remove_pane(self, pane_id: str) -> None:
-        tabs = self.query_one("#term-tabs", TabbedContent)
-        try:
-            pane = tabs.get_pane(pane_id)
-        except (ValueError, NoMatches):
-            return  # already gone (shell exit racing a close)
-        # only pull focus around if it was inside the pane being removed —
-        # a background exit while the user works elsewhere must not steal focus
-        focused = self.app.focused
-        refocus = focused is not None and (
-            focused is pane or pane in focused.ancestors_with_self
-        )
-        await tabs.remove_pane(pane_id)  # unmounts the Terminal → closes its pty
-        self._update_placeholder()
-        if refocus:
-            self.focus_session()
-
     def action_rename_session(self) -> None:
         pane = self._active_pane()
         if pane is None:
@@ -138,9 +124,8 @@ class TerminalView(Vertical):
 
         def on_result(name: str | None) -> None:
             if name:
-                tabs = self.query_one("#term-tabs", TabbedContent)
                 try:
-                    tabs.get_tab(pane_id).label = name
+                    self._tabs.get_tab(pane_id).label = name
                 except (ValueError, NoMatches):
                     pass  # the session closed while the modal was up
 
@@ -156,14 +141,17 @@ class TerminalView(Vertical):
 
     def focus_session(self) -> None:
         """Focus the active session's shell, or the placeholder when empty."""
-        tabs = self.query_one("#term-tabs", TabbedContent)
-        if tabs.active:
+        pane = self._active_pane()
+        if pane is not None:
             try:
-                tabs.get_pane(tabs.active).query_one(Terminal).focus()
+                pane.query_one(Terminal).focus()
                 return
-            except (ValueError, NoMatches):
+            except NoMatches:
                 pass
         self.query_one("#term-placeholder", Static).focus()
+
+    def focus_pane(self) -> None:
+        self.focus_session()
 
     def action_focus_session(self) -> None:
         self.focus_session()
@@ -183,40 +171,15 @@ class TerminalView(Vertical):
         event.stop()
         pane = event.terminal.query_ancestor(TabPane)
         if pane is not None and pane.id:
-            self._remove_pane(pane.id)
-
-    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        # inner session-tab activations are this view's business — don't let
-        # them bubble to GroveApp's outer-tab handler. Focus is deliberately
-        # left alone: arrowing along the strip previews sessions, and enter
-        # (or a click on the shell) moves into one.
-        event.stop()
+            self._remove_panes([pane.id])
 
     # ---- helpers --------------------------------------------------------------------
 
-    def _active_pane(self) -> TabPane | None:
-        tabs = self.query_one("#term-tabs", TabbedContent)
-        if not tabs.active:
-            return None
-        try:
-            return tabs.get_pane(tabs.active)
-        except (ValueError, NoMatches):
-            # NoMatches: mid-removal, the tab strip still names the pane but
-            # the pane widget is already unmounted — and the footer's bindings
-            # refresh calls check_action → here in exactly that window
-            return None
-
     def _pane_label(self, pane_id: str) -> str:
-        tabs = self.query_one("#term-tabs", TabbedContent)
         try:
-            return str(tabs.get_tab(pane_id).label)
+            return str(self._tabs.get_tab(pane_id).label)
         except (ValueError, NoMatches):
             return "session"
-
-    def _update_placeholder(self) -> None:
-        has_sessions = bool(self.query("#term-tabs TabPane"))
-        self.query_one("#term-placeholder", Static).display = not has_sessions
-        self.query_one("#term-tabs", TabbedContent).display = has_sessions
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if isinstance(self.screen.focused, Terminal):

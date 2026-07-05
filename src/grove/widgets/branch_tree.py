@@ -40,7 +40,7 @@ def group_by_prefix(refs: list[Ref]) -> dict:
 
 class BranchTree(Tree):
     """The refs tree, remembering how the next selection event was produced —
-    the WorkTree pattern (explorer_view.py): Tree's messages don't say keyboard
+    the WorkTree pattern (work_tree.py): Tree's messages don't say keyboard
     or mouse, and each click of a double click produces its own NodeSelected."""
 
     # 0 keyboard, 1 single click, 2+ double click
