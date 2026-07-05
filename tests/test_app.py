@@ -210,6 +210,40 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
         assert GroveConfig.load().theme == "grove-zinc-light"
 
 
+async def test_theme_toggle_rerenders_local_changes_diff(repo, monkeypatch, tmp_path):
+    from textual.widgets import RichLog
+
+    from grove.widgets.diff_view import DiffPanel
+    from tests.test_changes import make_dirty
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    make_dirty(repo)
+    app = GroveApp(repo)
+
+    def log_styles(log: RichLog) -> list[str]:
+        return [
+            str(segment.style)
+            for line in log.lines
+            for segment in line._segments
+        ]
+
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.press("1")
+        panel = app.query_one(DiffPanel)
+        log = panel.query_one(RichLog)
+        for _ in range(50):
+            if log.lines:
+                break
+            await pilot.pause(0.05)
+        assert any("on #102317" in style for style in log_styles(log))
+
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+
+        assert any("on #ecfdf3" in style for style in log_styles(log))
+        assert not any("on #102317" in style for style in log_styles(log))
+
+
 async def test_quit_asks_for_confirmation(repo):
     from grove.widgets.confirm_modal import ConfirmModal
 

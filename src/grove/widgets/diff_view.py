@@ -6,6 +6,7 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.theme import Theme
 from textual.widgets import RichLog
 
 from grove.git.diff import FileDiff, parse_diff
@@ -31,6 +32,10 @@ class DiffPanel(HunkNavigation, Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Diff"
+        self.app.theme_changed_signal.subscribe(self, self._on_theme_changed)
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        self.refresh_theme(dark=theme.dark)
 
     def set_branch(self, branch: str) -> None:
         """Show the checked-out branch in the bottom-right corner."""
@@ -49,6 +54,12 @@ class DiffPanel(HunkNavigation, Vertical):
             self._load_blame(self._change)
         else:
             self._render_diff(self.current_diff)
+
+    def refresh_theme(self, *, dark: bool | None = None) -> None:
+        if self.current_diff is not None:
+            self._render_diff(self.current_diff, dark=dark)
+        elif self._change is None:
+            self.show_empty()
 
     @work(exclusive=True, group="blame")
     async def _load_blame(self, change: WorkingChange) -> None:
@@ -102,7 +113,7 @@ class DiffPanel(HunkNavigation, Vertical):
         else:
             self._render_diff(diff)
 
-    def _render_diff(self, diff: FileDiff) -> None:
+    def _render_diff(self, diff: FileDiff, *, dark: bool | None = None) -> None:
         log = self.query_one(RichLog)
         log.clear()
         self._hunk_offsets = []
@@ -117,12 +128,13 @@ class DiffPanel(HunkNavigation, Vertical):
             renderer = DiffRenderer(
                 self._change.path if self._change else "",
                 blame=blame,
-                dark=self.app.current_theme.dark,
+                dark=self.app.current_theme.dark if dark is None else dark,
             )
             width = log.size.width - 2 if log.size.width > 10 else 120
             for line in renderer.render(diff, self.mode, width):
                 log.write(line)
             log.scroll_home(animate=False)
             self._hunk_offsets = renderer.hunk_offsets
+            log.refresh()
         finally:
             self.screen.refresh_bindings()  # the n/p hunk keys gate on hunks existing

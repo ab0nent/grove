@@ -38,6 +38,19 @@ def test_parse_status_empty():
     assert parse_status("") == []
 
 
+def test_parse_status_ignores_generated_untracked_python_caches():
+    output = "\0".join(
+        [
+            "? .pycache-check/Users/me/project/src/app.cpython-314.pyc",
+            "? src/grove/__pycache__/app.cpython-314.pyc",
+            "? real-change.py",
+            "",
+        ]
+    )
+    changes = parse_status(output)
+    assert [(c.status, c.path) for c in changes] == [("?", "real-change.py")]
+
+
 DIFF = """\
 diff --git a/a.txt b/a.txt
 index 1234567..89abcde 100644
