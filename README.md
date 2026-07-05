@@ -52,6 +52,8 @@ Three-pane Log view modeled on the IDE's Git panel: a branches tree (Local / Rem
 grouped by `/` prefixes, filterable, with the current branch surfaced on the HEAD leaf),
 a colored commit-lane graph with ref labels and
 infinite scroll, and a commit details pane with a JetBrains-style collapsed file tree.
+Every date — graph, details, stashes, blame — is shown in the commit author's
+timezone (JetBrains-style), not converted to yours.
 A Local Changes tab shows uncommitted files with a unified diff viewer; the
 checked-out branch is shown in the tab's bottom-right corner (e.g. `on main`),
 tracking checkouts made outside Grove too. An optional AI tab connects Grove to a
@@ -120,6 +122,8 @@ hotkeys, so the keys stay off the footer — every control,
 footer keys and buttons and inputs alike, shows a hover
 tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
+`n`/`p` jump to the next/previous hunk in any diff view (the Local Changes
+panel and the modal diff screens alike — JetBrains' next/previous change),
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
 footer; there is no manual refresh key — refresh is automatic, see
@@ -237,14 +241,17 @@ Files that were untracked when the stash was made are listed too, marked `?`
 (git stores them on a separate parent commit); their diff shows the whole file
 as added.
 
-History editing: in the Log tab's commit graph, `p` cherry-picks the selected commit
+History editing: in the Log tab's commit graph, `n` creates a branch at the selected
+commit and checks it out (JetBrains' "New Branch from here…" — the same name prompt
+and `git switch --create` as the branch tree's `n`), `p` cherry-picks the selected commit
 onto the current branch and `r` reverts it with a new inverse commit (both ask for
 confirmation first and refuse merge commits; a conflicting pick/revert is aborted
 rather than leaving the repo mid-sequence). The remaining keys rewrite history and therefore only work on unpushed
 commits of the current branch: `z` undoes the HEAD commit after a confirmation prompt
 (its changes return to Local Changes as uncommitted edits — nothing is lost), `e`
 edits the HEAD commit's message in a multi-line editor (`ctrl+s` saves), `t` changes
-the HEAD commit's date and time (author and committer dates both), and `s` squashes
+the HEAD commit's date and time (author and committer dates both, interpreted in the
+commit's own timezone — confirming the prefilled value keeps the same instant), and `s` squashes
 the commits from HEAD down to the selected one into a single commit, prompting for a
 message prefilled with the combined messages (the working tree and index are
 untouched; the squash keeps HEAD's author). Commits that are already on a remote
@@ -463,7 +470,8 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   history editing in the Log tab (`p` cherry-pick, `r` revert, `z` undo commit,
   `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
   commits at the tip of the current branch), branch management in the tree (`n` new
-  branch from the selected ref, `m` rename, `x` delete with confirmation, `r` rebase
+  branch from the selected ref — in the commit graph, from the selected commit —
+  `m` rename, `x` delete with confirmation, `r` rebase
   the current branch onto the selected one, `shift+m` merge the selected branch into
   the current one), remote sync of the current branch (`u` pull, `p` push, `f`
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch

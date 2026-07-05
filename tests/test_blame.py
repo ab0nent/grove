@@ -1,6 +1,6 @@
 """Blame annotations: porcelain parser, service, renderer gutter, and the 'a' toggle."""
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from grove.app import GroveApp
 from grove.git.blame import parse_blame
@@ -34,9 +34,24 @@ filename a.txt
 
 def test_parse_blame_lines_and_uncommitted_marker():
     blame = parse_blame(PORCELAIN)
-    assert blame[1] == BlameLine(SHA_A, "Alice", datetime.fromtimestamp(1751500000))
+    assert blame[1] == BlameLine(
+        SHA_A, "Alice", datetime.fromtimestamp(1751500000, timezone.utc)
+    )
     assert not blame[1].is_uncommitted
     assert blame[2].is_uncommitted
+    # no author-tz on the uncommitted record: date falls back to naive local time
+    assert blame[2].authored_at.tzinfo is None
+
+
+def test_parse_blame_dates_in_author_timezone():
+    # the author's zone (+0530), not the viewer's, determines the wall time
+    porcelain = PORCELAIN.replace("author-tz +0000", "author-tz +0530")
+    blame = parse_blame(porcelain)
+    assert blame[1].authored_at.utcoffset() == timedelta(hours=5, minutes=30)
+    expected = datetime.fromtimestamp(
+        1751500000, timezone(timedelta(hours=5, minutes=30))
+    )
+    assert blame[1].authored_at == expected
 
 
 def test_parse_blame_sha256_headers():

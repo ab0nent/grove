@@ -9,7 +9,9 @@ from grove.git.models import Commit, FileChange
 FIELD_SEP = "\x01"
 RECORD_SEP = "\x00"
 
-LOG_FORMAT = FIELD_SEP.join(["%H", "%P", "%an", "%ae", "%at", "%D", "%s"])
+# %aI (strict ISO author date) carries the author's UTC offset, so dates
+# render in the zone the commit was made in (JetBrains-style), not the viewer's
+LOG_FORMAT = FIELD_SEP.join(["%H", "%P", "%an", "%ae", "%aI", "%D", "%s"])
 
 
 def parse_log(output: str) -> list[Commit]:
@@ -18,14 +20,14 @@ def parse_log(output: str) -> list[Commit]:
         record = record.strip("\n")
         if not record:
             continue
-        sha, parents, name, email, timestamp, refs, subject = record.split(FIELD_SEP, 6)
+        sha, parents, name, email, authored, refs, subject = record.split(FIELD_SEP, 6)
         commits.append(
             Commit(
                 sha=sha,
                 parents=tuple(parents.split()) if parents else (),
                 author_name=name,
                 author_email=email,
-                authored_at=datetime.fromtimestamp(int(timestamp)),
+                authored_at=datetime.fromisoformat(authored),
                 refs=_parse_decorations(refs),
                 subject=subject,
             )

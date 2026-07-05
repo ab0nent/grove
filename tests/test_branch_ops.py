@@ -293,6 +293,31 @@ async def test_new_branch_modal_flow(repo):
         assert await _wait_for(pilot, lambda: current_branch(repo) == "fresh-branch")
 
 
+async def test_new_branch_from_commit_in_graph_flow(repo):
+    from textual.widgets import DataTable
+
+    from grove.widgets.commit_graph import CommitGraphPanel
+
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("2")
+        graph = app.query_one(CommitGraphPanel)
+        assert await _wait_for(pilot, lambda: len(graph._rows) == 4)
+        table = graph.query_one(DataTable)
+        table.focus()
+        table.move_cursor(row=3)  # the root commit "initial"
+        await pilot.pause(0.1)
+        start_sha = graph._rows[3].commit.sha
+        await pilot.press("n")
+        assert await _wait_for(pilot, lambda: _modal_input(app, BranchNameModal) is not None)
+        _modal_input(app, BranchNameModal).value = "from-initial"
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: current_branch(repo) == "from-initial")
+        service = GitService(repo)
+        assert (await service.log(limit=1))[0].sha == start_sha
+
+
 async def test_delete_branch_confirm_flow(repo):
     git(repo, "branch", "throwaway")  # merged: plain -d succeeds after one confirm
     app = GroveApp(repo)

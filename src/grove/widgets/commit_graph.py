@@ -117,6 +117,8 @@ class CommitGraphPanel(Vertical):
     BINDINGS = [
         Binding("slash", "focus_search", "Search",
                 tooltip="Search commits: free text, a hash, author:name, or code:string"),
+        Binding("n", "new_branch", "New branch",
+                tooltip="Create and check out a new branch at the selected commit"),
         Binding("p", "cherry_pick", "Cherry-pick",
                 tooltip="Apply the selected commit onto the current branch (asks to confirm)"),
         Binding("r", "revert_commit", "Revert",
@@ -341,6 +343,8 @@ class CommitGraphPanel(Vertical):
             if not self.app.ai_available:
                 return None  # hide the footer key while AI is off
             return (self._selected_commit() is not None) or None
+        if action == "new_branch":
+            return (self._selected_commit() is not None) or None
         if action in ("cherry_pick", "revert_commit"):
             commit = self._selected_commit()
             # merge commits are refused (no -m is ever passed)
@@ -420,6 +424,32 @@ class CommitGraphPanel(Vertical):
             return commit
         self.notify(f"{what} works on the current HEAD commit only", timeout=3)
         return None
+
+    def action_new_branch(self) -> None:
+        # create_branch is the same sanctioned mutation the branch tree uses —
+        # the graph just passes the selected commit as the start point (the
+        # JetBrains "New Branch from here"); the name prompt is the confirmation
+        from grove.widgets.branch_modal import BranchNameModal
+
+        commit = self._selected_commit()
+        if commit is None:
+            return
+
+        def on_name(name: str | None) -> None:
+            if name:
+                self._mutate(
+                    lambda: self.git.create_branch(name, commit.sha),
+                    f"Created and checked out {name} at {commit.short_sha}",
+                    "new branch",
+                )
+
+        self.app.push_screen(
+            BranchNameModal(
+                f"New branch from {commit.short_sha} “{commit.subject}”:",
+                title="New Branch",
+            ),
+            on_name,
+        )
 
     def action_cherry_pick(self) -> None:
         from grove.widgets.confirm_modal import ConfirmModal

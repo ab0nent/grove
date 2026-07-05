@@ -1,11 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from grove.git.log import FIELD_SEP, LOG_FORMAT, parse_log, parse_name_status
 from grove.git.refs import parse_refs
 
 
-def log_record(sha, parents, name, email, ts, refs, subject):
-    return FIELD_SEP.join([sha, parents, name, email, str(ts), refs, subject])
+def log_record(sha, parents, name, email, authored, refs, subject):
+    return FIELD_SEP.join([sha, parents, name, email, authored, refs, subject])
 
 
 def test_log_format_has_seven_fields():
@@ -15,9 +15,9 @@ def test_log_format_has_seven_fields():
 def test_parse_log_basic_and_merge():
     output = "\x00".join(
         [
-            log_record("aaa", "bbb ccc", "Alice", "a@x.io", 1751500000, "HEAD -> main, origin/main", "merge it"),
-            log_record("bbb", "ddd", "Bob", "b@x.io", 1751400000, "", "fix thing"),
-            log_record("ddd", "", "Bob", "b@x.io", 1751300000, "tag: v1.0", "initial"),
+            log_record("aaa", "bbb ccc", "Alice", "a@x.io", "2025-07-03T01:46:40+02:00", "HEAD -> main, origin/main", "merge it"),
+            log_record("bbb", "ddd", "Bob", "b@x.io", "2025-07-01T22:00:00+02:00", "", "fix thing"),
+            log_record("ddd", "", "Bob", "b@x.io", "2025-06-30T22:13:20+05:30", "tag: v1.0", "initial"),
         ]
     )
     commits = parse_log(output)
@@ -30,11 +30,14 @@ def test_parse_log_basic_and_merge():
     assert fix.refs == ()
     assert root.parents == ()
     assert root.refs == ("v1.0",)
-    assert root.authored_at == datetime.fromtimestamp(1751300000)
+    # %aI carries the author's UTC offset: dates render in the authored zone
+    assert root.authored_at == datetime.fromisoformat("2025-06-30T22:13:20+05:30")
+    assert root.authored_at.utcoffset() == timedelta(hours=5, minutes=30)
+    assert root.authored_at.strftime("%H:%M") == "22:13"
 
 
 def test_parse_log_subject_may_contain_separator_lookalikes():
-    output = log_record("aaa", "", "A", "a@x.io", 1751300000, "", "feat: a, b -> c\tdone")
+    output = log_record("aaa", "", "A", "a@x.io", "2025-06-30T18:43:20+02:00", "", "feat: a, b -> c\tdone")
     assert parse_log(output)[0].subject == "feat: a, b -> c\tdone"
 
 

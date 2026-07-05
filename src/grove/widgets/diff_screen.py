@@ -13,12 +13,13 @@ from textual.widgets import RichLog, Static
 from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import BlameLine, Commit, FileChange
 from grove.git.service import GitError, GitService
-from grove.widgets.diff_render import DiffRenderer
+from grove.widgets.diff_render import HUNK_NAV_BINDINGS, DiffRenderer, HunkNavigation
 from grove.widgets.footer import GroveFooter
 
 
-class CommitDiffScreen(ModalScreen[None]):
+class CommitDiffScreen(HunkNavigation, ModalScreen[None]):
     BINDINGS = [
+        *HUNK_NAV_BINDINGS,
         Binding("s", "toggle_layout", "Split/unified",
                 tooltip="Switch the diff between unified and side-by-side layout"),
         Binding("a", "toggle_annotations", "Annotate",
@@ -133,19 +134,24 @@ class CommitDiffScreen(ModalScreen[None]):
     def _render_diff(self, diff: FileDiff) -> None:
         log = self.query_one(RichLog)
         log.clear()
-        if diff.is_binary:
-            log.write(Text("Binary file — no text diff", style="dim"))
-            return
-        if not diff.hunks:
-            log.write(Text("No text changes in this commit", style="dim"))
-            return
-        blame = self._blame if self.annotate else None
-        renderer = DiffRenderer(
-            self.change.path,
-            blame=blame,
-            dark=self.app.current_theme.dark,
-        )
-        width = log.size.width - 2 if log.size.width > 10 else 140
-        for line in renderer.render(diff, self.mode, width):
-            log.write(line)
-        log.scroll_home(animate=False)
+        self._hunk_offsets = []
+        try:
+            if diff.is_binary:
+                log.write(Text("Binary file — no text diff", style="dim"))
+                return
+            if not diff.hunks:
+                log.write(Text("No text changes in this commit", style="dim"))
+                return
+            blame = self._blame if self.annotate else None
+            renderer = DiffRenderer(
+                self.change.path,
+                blame=blame,
+                dark=self.app.current_theme.dark,
+            )
+            width = log.size.width - 2 if log.size.width > 10 else 140
+            for line in renderer.render(diff, self.mode, width):
+                log.write(line)
+            log.scroll_home(animate=False)
+            self._hunk_offsets = renderer.hunk_offsets
+        finally:
+            self.refresh_bindings()  # the n/p hunk keys gate on hunks existing

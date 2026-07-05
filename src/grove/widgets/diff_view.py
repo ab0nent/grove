@@ -11,10 +11,11 @@ from textual.widgets import RichLog
 from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import BlameLine, WorkingChange
 from grove.git.service import GitError, GitService
-from grove.widgets.diff_render import DiffRenderer
+from grove.widgets.diff_render import HUNK_NAV_BINDINGS, DiffRenderer, HunkNavigation
 
 
-class DiffPanel(Vertical):
+class DiffPanel(HunkNavigation, Vertical):
+    BINDINGS = HUNK_NAV_BINDINGS
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
@@ -76,10 +77,12 @@ class DiffPanel(Vertical):
     def show_empty(self) -> None:
         self.current_diff = None
         self._change = None
+        self._hunk_offsets = []
         self.border_title = "Diff"
         log = self.query_one(RichLog)
         log.clear()
         log.write(Text("No local changes", style="dim"))
+        self.screen.refresh_bindings()  # the n/p hunk keys gate on hunks existing
 
     @work(exclusive=True)
     async def _load(self, change: WorkingChange) -> None:
@@ -102,19 +105,24 @@ class DiffPanel(Vertical):
     def _render_diff(self, diff: FileDiff) -> None:
         log = self.query_one(RichLog)
         log.clear()
-        if diff.is_binary:
-            log.write(Text("Binary file — no text diff", style="dim"))
-            return
-        if not diff.hunks:
-            log.write(Text("No changes vs HEAD", style="dim"))
-            return
-        blame = self._blame if self.annotate else None
-        renderer = DiffRenderer(
-            self._change.path if self._change else "",
-            blame=blame,
-            dark=self.app.current_theme.dark,
-        )
-        width = log.size.width - 2 if log.size.width > 10 else 120
-        for line in renderer.render(diff, self.mode, width):
-            log.write(line)
-        log.scroll_home(animate=False)
+        self._hunk_offsets = []
+        try:
+            if diff.is_binary:
+                log.write(Text("Binary file — no text diff", style="dim"))
+                return
+            if not diff.hunks:
+                log.write(Text("No changes vs HEAD", style="dim"))
+                return
+            blame = self._blame if self.annotate else None
+            renderer = DiffRenderer(
+                self._change.path if self._change else "",
+                blame=blame,
+                dark=self.app.current_theme.dark,
+            )
+            width = log.size.width - 2 if log.size.width > 10 else 120
+            for line in renderer.render(diff, self.mode, width):
+                log.write(line)
+            log.scroll_home(animate=False)
+            self._hunk_offsets = renderer.hunk_offsets
+        finally:
+            self.screen.refresh_bindings()  # the n/p hunk keys gate on hunks existing

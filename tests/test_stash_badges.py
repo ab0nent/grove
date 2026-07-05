@@ -17,8 +17,8 @@ H = "b" * 40
 def test_parse_stash_list():
     output = "\x00".join(
         [
-            f"stash@{{0}}\x01{H}\x011751500000\x01WIP on main: abc123 fix thing",
-            f"stash@{{1}}\x01{H}\x011751400000\x01On feature/x: named stash",
+            f"stash@{{0}}\x01{H}\x012025-07-03T01:46:40+03:00\x01WIP on main: abc123 fix thing",
+            f"stash@{{1}}\x01{H}\x012025-07-01T22:00:00+03:00\x01On feature/x: named stash",
             "",
         ]
     )

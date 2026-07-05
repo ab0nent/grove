@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from rich.style import Style
 from rich.syntax import Syntax
 from rich.text import Span, Text
+from textual.binding import Binding
+from textual.widgets import RichLog
 
 from grove.git.diff import DiffLine, FileDiff, Run, hunk_segments, intraline_spans
 from grove.git.models import BlameLine
@@ -102,8 +104,58 @@ def blame_cell(info: BlameLine | None, author_width: int) -> Text:
     return Text(cell, style=ANNOTATION_STYLE)
 
 
+HUNK_NAV_BINDINGS = [
+    Binding("n", "next_hunk", "Next hunk",
+            tooltip="Scroll the diff to the next hunk"),
+    Binding("p", "prev_hunk", "Prev hunk",
+            tooltip="Scroll the diff to the previous hunk"),
+]
+
+
+class HunkNavigation:
+    """`n`/`p` next/previous-hunk keys, shared by every diff surface (the
+    Local Changes panel and the modal diff screens).
+
+    Hosts splice ``HUNK_NAV_BINDINGS`` into their own ``BINDINGS`` — Textual's
+    ``_merge_bindings`` only collects ``BINDINGS`` from DOMNode subclasses, so
+    a plain mixin's list would be silently ignored — and assign
+    ``_hunk_offsets`` (the RichLog line index of each hunk header, from
+    ``DiffRenderer.hunk_offsets``) on every render, an empty list for
+    binary/empty diffs, then call ``refresh_bindings()``: the keys gate on
+    there being a hunk to jump to.
+    """
+
+    _hunk_offsets: list[int] = []
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("next_hunk", "prev_hunk"):
+            return bool(self._hunk_offsets) or None
+        return True
+
+    def action_next_hunk(self) -> None:
+        self._scroll_to_hunk(forward=True)
+
+    def action_prev_hunk(self) -> None:
+        self._scroll_to_hunk(forward=False)
+
+    def _scroll_to_hunk(self, *, forward: bool) -> None:
+        log = self.query_one(RichLog)
+        y = round(log.scroll_y)
+        if forward:
+            target = next((offset for offset in self._hunk_offsets if offset > y), None)
+        else:
+            target = next(
+                (offset for offset in reversed(self._hunk_offsets) if offset < y), None
+            )
+        if target is not None:
+            log.scroll_to(y=target, animate=False)
+
+
 class DiffRenderer:
     """Renders a parsed FileDiff into Rich Text lines, in unified or split layout.
+
+    ``hunk_offsets`` holds the output line index of each hunk header after a
+    render — the diff surfaces feed it to ``HunkNavigation``.
 
     When *blame* is given (new-file line number → BlameLine), every rendered row
     is prefixed with a JetBrains-style annotation gutter.
@@ -112,6 +164,7 @@ class DiffRenderer:
     def __init__(
         self, path: str, blame: dict[int, BlameLine] | None = None, *, dark: bool = True
     ) -> None:
+        self.hunk_offsets: list[int] = []
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
@@ -137,8 +190,10 @@ class DiffRenderer:
     # ----- unified ---------------------------------------------------------
 
     def unified(self, diff: FileDiff) -> list[Text]:
+        self.hunk_offsets = []
         out: list[Text] = []
         for hunk in diff.hunks:
+            self.hunk_offsets.append(len(out))
             out.append(Text(hunk.header, style=self._palette.hunk_style))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):
@@ -174,10 +229,12 @@ class DiffRenderer:
     # ----- side by side ----------------------------------------------------
 
     def split(self, diff: FileDiff, width: int) -> list[Text]:
+        self.hunk_offsets = []
         annotation_width = self.annotation_width if self._blame is not None else 0
         column = max(24, (width - 3 - annotation_width) // 2)
         out: list[Text] = []
         for hunk in diff.hunks:
+            self.hunk_offsets.append(len(out))
             out.append(Text(hunk.header, style=self._palette.hunk_style))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):

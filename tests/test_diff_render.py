@@ -6,6 +6,7 @@ from grove.app import GroveApp
 from grove.git.diff import Run, hunk_segments, intraline_spans, parse_diff
 from grove.widgets.diff_render import DiffRenderer
 from grove.widgets.diff_view import DiffPanel
+from tests.conftest import git
 from tests.test_changes import make_dirty
 
 PY_DIFF = """\
@@ -81,6 +82,50 @@ def test_split_layout_pairs_lines():
     added = next(line for line in lines if "appended" in line.plain)
     left, right = added.plain.split("│", 1)
     assert left.strip() == "" and "appended" in right
+
+
+def test_renderer_records_hunk_offsets():
+    diff = parse_diff(PY_DIFF)
+    renderer = DiffRenderer("x.py")
+    lines = renderer.unified(diff)
+    assert len(renderer.hunk_offsets) == 2
+    assert all(lines[offset].plain.startswith("@@") for offset in renderer.hunk_offsets)
+    split_lines = renderer.split(diff, width=120)
+    assert len(renderer.hunk_offsets) == 2
+    assert all(
+        split_lines[offset].plain.startswith("@@") for offset in renderer.hunk_offsets
+    )
+
+
+async def test_n_p_jump_between_hunks_in_changes_tab(repo):
+    # two hunks, each taller than the viewport, so the jump target isn't clamped
+    lines = [f"line {i}" for i in range(200)]
+    (repo / "big.txt").write_text("\n".join(lines) + "\n")
+    git(repo, "add", "big.txt")
+    git(repo, "commit", "-m", "big file")
+    for i in list(range(10)) + list(range(100, 200)):
+        lines[i] = f"changed {i}"
+    (repo / "big.txt").write_text("\n".join(lines) + "\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        panel = app.query_one(DiffPanel)
+        for _ in range(50):  # the diff loads async
+            if len(panel._hunk_offsets) == 2:
+                break
+            await pilot.pause(0.1)
+        assert len(panel._hunk_offsets) == 2
+        log = panel.query_one(RichLog)
+        log.focus()
+        await pilot.pause(0.1)
+        assert log.scroll_offset.y == 0
+        await pilot.press("n")
+        await pilot.pause(0.1)
+        assert log.scroll_offset.y == panel._hunk_offsets[1]
+        await pilot.press("p")
+        await pilot.pause(0.1)
+        assert log.scroll_offset.y == panel._hunk_offsets[0] == 0
 
 
 async def test_s_toggles_split_mode_in_changes_tab(repo):
