@@ -1,6 +1,7 @@
 .venv/
 .idea/
 __pycache__/
+.pycache-check/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/

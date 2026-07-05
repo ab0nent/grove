@@ -11,6 +11,11 @@ def _combined(xy: str) -> str:
     return x if x != "." else y
 
 
+def _is_generated_untracked(path: str) -> bool:
+    parts = path.split("/")
+    return ".pycache-check" in parts or "__pycache__" in parts
+
+
 def parse_status(output: str) -> list[WorkingChange]:
     tokens = output.split("\0")
     changes: list[WorkingChange] = []
@@ -26,7 +31,9 @@ def parse_status(output: str) -> list[WorkingChange]:
             i += 1
             changes.append(WorkingChange(status="R", path=parts[9], old_path=tokens[i]))
         elif token.startswith("? "):
-            changes.append(WorkingChange(status="?", path=token[2:]))
+            path = token[2:]
+            if not _is_generated_untracked(path):
+                changes.append(WorkingChange(status="?", path=path))
         elif token.startswith("u "):
             parts = token.split(" ", 10)
             changes.append(WorkingChange(status="U", path=parts[10]))
