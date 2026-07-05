@@ -38,6 +38,22 @@ def test_parse_status_empty():
     assert parse_status("") == []
 
 
+def test_super_dark_change_rows_use_theme_status_colors():
+    from grove.git.models import WorkingChange
+    from grove.ui.theme import GROVE_SUPER_DARK_THEME
+    from grove.widgets.changes_list import render_change
+
+    row = render_change(
+        WorkingChange(status="M", path="README.md"),
+        selected=True,
+        current_theme=GROVE_SUPER_DARK_THEME,
+    )
+    styles = [str(span.style) for span in row.spans]
+    assert "#d4d4d4" in styles
+    assert str(row.style) == "#525252"
+    assert "#d97757" not in styles
+
+
 def test_parse_status_ignores_generated_untracked_python_caches():
     output = "\0".join(
         [

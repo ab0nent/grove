@@ -4,7 +4,7 @@ A JetBrains-style Git tool window for the terminal, built with
 [Textual](https://textual.textualize.io/): a three-pane Log view, Local Changes
 with committing and stashing, branch management and remote sync, history
 editing, real shell sessions, a file explorer with an auto-saving editor, and
-optional local-AI assist — in dark and light themes.
+optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, and Super Dark themes.
 
 **Every git write Grove makes is one of a fixed, guarded set of operations in
 six areas: branch management
@@ -142,7 +142,7 @@ panel and the modal diff screens alike — JetBrains' next/previous change),
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
 footer; there is no manual refresh key — refresh is automatic, see
-below), `ctrl+shift+l` switches between the dark and light themes and saves the
+below), `ctrl+shift+l` cycles Zinc Dark, Zinc Light, Dracula, and Super Dark and saves the
 choice (off the footer too; it's in the command palette). The footer shows only
 the keys that would currently do something — everywhere, actions follow the
 selected element: on the Local Changes file list they follow the highlighted
@@ -472,8 +472,8 @@ Layout: `src/grove/git/` is the pure git layer (async CLI wrapper + parsers + la
 algorithm, no Textual imports); `src/grove/ai/` is the pure AI layer (async Ollama HTTP
 client, also no Textual imports); `src/grove/term/` is the pure terminal layer (pty shell
 sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual imports);
-`src/grove/config.py` persists user settings; `src/grove/ui/` holds the dark
-and light theme definitions and shared color constants; and
+`src/grove/config.py` persists user settings; `src/grove/ui/` holds the built-in
+theme definitions and shared color constants; and
 `src/grove/widgets/` and `src/grove/views/` are the UI.
 
 ## Roadmap
@@ -510,7 +510,7 @@ and light theme definitions and shared color constants; and
   the editor; blame gutter, markdown preview, tree filter / Find in Files /
   in-file find), AI assist via a local Ollama model (commit-message drafting,
   commit / working-tree / stash summaries, branch-name suggestions — opt-in,
-  configured on its own tab), dark and light themes (`ctrl+shift+l`, persisted)
+  configured on its own tab), built-in themes (`ctrl+shift+l`, persisted)
 
 Grove's git write surface is deliberately frozen at those six areas — branch
 management (checkout / create / delete / rename / rebase the
@@ -524,8 +524,6 @@ guarantee entirely: the shell is your own, Grove never types into it, and the
 editor only writes back exactly what you typed — neither goes through Grove's
 git layer.)
 Possible future polish: CI status column.
-
-
 
 
 

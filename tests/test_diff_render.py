@@ -64,6 +64,17 @@ def test_renderer_uses_light_palette_when_requested():
     assert "on #bbf7d0" in styles
 
 
+def test_renderer_uses_grayscale_palette_for_super_dark():
+    diff = parse_diff(PY_DIFF)
+    lines = DiffRenderer("x.py", theme_name="Super Dark").unified(diff)
+    changed = next(line for line in lines if "* 3" in line.plain)
+    styles = " ".join(str(span.style) for span in changed.spans)
+    assert "on #171717" in styles
+    assert "on #262626" in styles
+    assert "#7fb685" not in styles
+    assert "#ff7b72" not in styles
+
+
 def test_renderer_unknown_extension_falls_back_to_plain():
     renderer = DiffRenderer("notes.unknownext")
     assert renderer._syntax is None

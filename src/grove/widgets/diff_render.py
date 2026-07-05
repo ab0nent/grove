@@ -77,6 +77,17 @@ LIGHT_DIFF = DiffPalette(
     syntax_theme="xcode",
 )
 
+SUPER_DARK_DIFF = DiffPalette(
+    add_fg="#e5e5e5",
+    del_fg="#a3a3a3",
+    add_bg="on #171717",
+    del_bg="on #0a0a0a",
+    add_emph="on #262626",
+    del_emph="on #171717",
+    hunk_style="italic #fafafa on #171717",
+    syntax_theme="",
+)
+
 
 def blame_author_width(blame: dict[int, BlameLine] | None) -> int:
     """Author column width fitting the longest committed author, clamped."""
@@ -162,25 +173,31 @@ class DiffRenderer:
     """
 
     def __init__(
-        self, path: str, blame: dict[int, BlameLine] | None = None, *, dark: bool = True
+        self,
+        path: str,
+        blame: dict[int, BlameLine] | None = None,
+        *,
+        dark: bool = True,
+        theme_name: str = "",
     ) -> None:
         self.hunk_offsets: list[int] = []
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
-        self._palette = DARK_DIFF if dark else LIGHT_DIFF
+        self._palette = SUPER_DARK_DIFF if theme_name == "Super Dark" else DARK_DIFF if dark else LIGHT_DIFF
         self._syntax: Syntax | None = None
-        try:
-            lexer = Syntax.guess_lexer(path, code="")
-            if lexer and lexer not in ("default", "text"):
-                self._syntax = Syntax(
-                    "",
-                    lexer,
-                    theme=self._palette.syntax_theme,
-                    background_color="default",
-                )
-        except Exception:
-            self._syntax = None
+        if self._palette.syntax_theme:
+            try:
+                lexer = Syntax.guess_lexer(path, code="")
+                if lexer and lexer not in ("default", "text"):
+                    self._syntax = Syntax(
+                        "",
+                        lexer,
+                        theme=self._palette.syntax_theme,
+                        background_color="default",
+                    )
+            except Exception:
+                self._syntax = None
 
     def render(self, diff: FileDiff, mode: str, width: int) -> list[Text]:
         if mode == "split":

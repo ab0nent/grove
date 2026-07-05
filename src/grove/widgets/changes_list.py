@@ -12,6 +12,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.theme import Theme
 from textual.widgets import DataTable, Static
 
 from grove.git.models import WorkingChange
@@ -55,10 +56,32 @@ def legend_text() -> Text:
     return text
 
 
-def render_change(change: WorkingChange, selected: bool = False) -> Text:
+def themed_legend_text(current_theme: Theme) -> Text:
+    text = Text()
+    text.append("● ", style=theme.primary_style(current_theme))
+    text.append("in commit/stash · space (un)selects\n", style="dim")
+    for index, (status, word) in enumerate(LEGEND_STATUSES):
+        if index:
+            text.append(" ")
+        text.append(
+            word,
+            style=theme.status_style(current_theme, status, STATUS_STYLES[status]),
+        )
+    return text
+
+
+def render_change(
+    change: WorkingChange, selected: bool = False, current_theme: Theme | None = None
+) -> Text:
     path = PurePosixPath(change.path)
-    text = Text("● " if selected else "  ", style=theme.PRIMARY)
-    text.append(path.name, style=STATUS_STYLES.get(change.status, ""))
+    primary = theme.primary_style(current_theme) if current_theme else theme.PRIMARY
+    status_style = (
+        theme.status_style(current_theme, change.status, STATUS_STYLES.get(change.status, ""))
+        if current_theme
+        else STATUS_STYLES.get(change.status, "")
+    )
+    text = Text("● " if selected else "  ", style=primary)
+    text.append(path.name, style=status_style)
     parent = str(path.parent)
     if parent != ".":
         text.append(f"  {parent}", style="dim")
@@ -116,7 +139,7 @@ class ChangesListPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         yield DataTable(cursor_type="row", show_header=False)
-        legend = Static(legend_text(), id="changes-legend")
+        legend = Static(themed_legend_text(self.app.current_theme), id="changes-legend")
         legend.border_title = "Legend"  # rendered on the section's top border
         legend.display = False  # shown by refresh_status once there are changes
         yield legend
@@ -132,8 +155,23 @@ class ChangesListPanel(Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Changes"
+        self.app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         self.query_one(DataTable).add_column("file", key="file")
         self.refresh_status()
+
+    def _on_theme_changed(self, current_theme: Theme) -> None:
+        self.query_one("#changes-legend", Static).update(themed_legend_text(current_theme))
+        self._render_rows()
+
+    def _render_rows(self) -> None:
+        table = self.query_one(DataTable)
+        current_theme = self.app.current_theme
+        for change in self._changes:
+            table.update_cell(
+                change.path,
+                "file",
+                render_change(change, change.path in self._selected, current_theme),
+            )
 
     @work(exclusive=True)
     async def refresh_status(self) -> None:
@@ -180,7 +218,12 @@ class ChangesListPanel(Vertical):
         table.clear()
         for change in changes:
             table.add_row(
-                render_change(change, change.path in self._selected), key=change.path
+                render_change(
+                    change,
+                    change.path in self._selected,
+                    self.app.current_theme,
+                ),
+                key=change.path,
             )
         if not changes:
             self.post_message(self.Emptied())
@@ -238,7 +281,9 @@ class ChangesListPanel(Vertical):
             self._unmarked.discard(change.path)
         table = self.query_one(DataTable)
         table.update_cell(
-            change.path, "file", render_change(change, change.path in self._selected)
+            change.path,
+            "file",
+            render_change(change, change.path in self._selected, self.app.current_theme),
         )
         if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
             table.move_cursor(row=table.cursor_row + 1, animate=False)

@@ -1,4 +1,4 @@
-"""shadcn/zinc-inspired Textual theme values used by Grove widgets."""
+"""Textual theme values used by Grove widgets."""
 
 from textual.theme import Theme
 
@@ -21,9 +21,30 @@ RED = "#ef4444"
 YELLOW = "#eab308"
 PURPLE = "#a78bfa"
 
+STATUS_STYLE_KEYS = {
+    "A": "status-added",
+    "M": "status-modified",
+    "D": "status-deleted",
+    "R": "status-renamed",
+    "C": "status-renamed",
+    "T": "status-typechange",
+    "?": "status-untracked",
+    "U": "status-conflict",
+}
+GRAPH_LANE_KEYS = (
+    "graph-lane-1",
+    "graph-lane-2",
+    "graph-lane-3",
+    "graph-lane-4",
+    "graph-lane-5",
+    "graph-lane-6",
+    "graph-lane-7",
+)
+
 GROVE_DARK_THEME_NAME = "grove-zinc-dark"
 GROVE_LIGHT_THEME_NAME = "grove-zinc-light"
-GROVE_THEME_NAMES = (GROVE_DARK_THEME_NAME, GROVE_LIGHT_THEME_NAME)
+GROVE_DRACULA_THEME_NAME = "Dracula"
+GROVE_SUPER_DARK_THEME_NAME = "Super Dark"
 
 
 def _variables(
@@ -31,6 +52,7 @@ def _variables(
     bg: str,
     text: str,
     text_muted: str,
+    primary: str,
     border: str,
     border_focus: str,
     primary_muted: str,
@@ -39,9 +61,25 @@ def _variables(
     scrollbar: str,
     scrollbar_hover: str,
     text_dim: str,
+    status_modified: str = PRIMARY,
+    status_added: str = GREEN,
+    status_deleted: str = RED,
+    status_renamed: str = CYAN,
+    status_typechange: str = PURPLE,
+    status_untracked: str = YELLOW,
+    status_conflict: str = RED,
+    graph_lanes: tuple[str, ...] = (
+        PRIMARY,
+        GREEN,
+        PURPLE,
+        CYAN,
+        YELLOW,
+        RED,
+        "#8fb3a2",
+    ),
 ) -> dict[str, str]:
-    return {
-        "block-cursor-background": PRIMARY,
+    variables = {
+        "block-cursor-background": primary,
         "block-cursor-foreground": text,
         "block-cursor-blurred-background": hover,
         "block-cursor-blurred-text-style": "none",
@@ -51,12 +89,12 @@ def _variables(
         "footer-background": bg,
         "footer-foreground": text_muted,
         "footer-key-background": bg,
-        "footer-key-foreground": PRIMARY,
+        "footer-key-foreground": primary,
         "footer-description-background": bg,
         "footer-description-foreground": text,
-        "input-cursor-background": PRIMARY,
+        "input-cursor-background": primary,
         "input-cursor-foreground": bg,
-        "input-selection-background": PRIMARY,
+        "input-selection-background": primary,
         "input-selection-foreground": text,
         "scrollbar-background": scrollbar_bg,
         "scrollbar-background-active": scrollbar_bg,
@@ -65,7 +103,36 @@ def _variables(
         "scrollbar-active": scrollbar_hover,
         "scrollbar-hover": scrollbar_hover,
         "scrollbar-corner-color": scrollbar_bg,
+        "status-modified": status_modified,
+        "status-added": status_added,
+        "status-deleted": status_deleted,
+        "status-renamed": status_renamed,
+        "status-typechange": status_typechange,
+        "status-untracked": status_untracked,
+        "status-conflict": status_conflict,
     }
+    variables.update(
+        {key: graph_lanes[index % len(graph_lanes)] for index, key in enumerate(GRAPH_LANE_KEYS)}
+    )
+    return variables
+
+
+def theme_variable(theme: Theme, key: str) -> str:
+    return theme.variables[key]
+
+
+def primary_style(theme: Theme) -> str:
+    return theme.primary
+
+
+def status_style(theme: Theme, status: str, default: str = "") -> str:
+    key = STATUS_STYLE_KEYS.get(status)
+    return theme.variables.get(key, default) if key else default
+
+
+def graph_lane_color(theme: Theme, lane: int) -> str:
+    key = GRAPH_LANE_KEYS[lane % len(GRAPH_LANE_KEYS)]
+    return theme_variable(theme, key)
 
 
 GROVE_DARK_THEME = Theme(
@@ -86,6 +153,7 @@ GROVE_DARK_THEME = Theme(
         bg=BG,
         text=TEXT,
         text_muted=TEXT_MUTED,
+        primary=PRIMARY,
         border=BORDER,
         border_focus=BORDER_FOCUS,
         primary_muted=PRIMARY_MUTED,
@@ -115,6 +183,7 @@ GROVE_LIGHT_THEME = Theme(
         bg="#fafafa",
         text="#18181b",
         text_muted="#52525b",
+        primary=PRIMARY,
         border="#e4e4e7",
         border_focus="#d4d4d8",
         primary_muted="#f6d6ca",
@@ -126,4 +195,108 @@ GROVE_LIGHT_THEME = Theme(
     ),
 )
 
-GROVE_THEMES = (GROVE_DARK_THEME, GROVE_LIGHT_THEME)
+GROVE_DRACULA_THEME = Theme(
+    name=GROVE_DRACULA_THEME_NAME,
+    primary="#bd93f9",
+    secondary="#44475a",
+    accent="#bd93f9",
+    warning="#f1fa8c",
+    error="#ff5555",
+    success="#50fa7b",
+    foreground="#f8f8f2",
+    background="#282a36",
+    surface="#21222c",
+    panel="#343746",
+    boost="#343746",
+    dark=True,
+    variables=_variables(
+        bg="#282a36",
+        text="#f8f8f2",
+        text_muted="#b6b6c2",
+        primary="#bd93f9",
+        border="#44475a",
+        border_focus="#6272a4",
+        primary_muted="#3d3156",
+        hover="#343746",
+        scrollbar_bg="#282a36",
+        scrollbar="#44475a",
+        scrollbar_hover="#6272a4",
+        text_dim="#85859b",
+        status_modified="#ffb86c",
+        status_added="#50fa7b",
+        status_deleted="#ff5555",
+        status_renamed="#8be9fd",
+        status_typechange="#bd93f9",
+        status_untracked="#f1fa8c",
+        status_conflict="#ff5555",
+        graph_lanes=(
+            "#bd93f9",
+            "#50fa7b",
+            "#ff79c6",
+            "#8be9fd",
+            "#f1fa8c",
+            "#ff5555",
+            "#ffb86c",
+        ),
+    ),
+)
+
+GROVE_SUPER_DARK_THEME = Theme(
+    name=GROVE_SUPER_DARK_THEME_NAME,
+    primary="#525252",
+    secondary="#171717",
+    accent="#404040",
+    warning="#d4d4d4",
+    error="#fafafa",
+    success="#e5e5e5",
+    foreground="#fafafa",
+    background="#000000",
+    surface="#030303",
+    panel="#0a0a0a",
+    boost="#171717",
+    dark=True,
+    variables=_variables(
+        bg="#000000",
+        text="#fafafa",
+        text_muted="#a3a3a3",
+        primary="#525252",
+        border="#262626",
+        border_focus="#404040",
+        primary_muted="#171717",
+        hover="#171717",
+        scrollbar_bg="#000000",
+        scrollbar="#262626",
+        scrollbar_hover="#404040",
+        text_dim="#737373",
+        status_modified="#d4d4d4",
+        status_added="#e5e5e5",
+        status_deleted="#737373",
+        status_renamed="#f5f5f5",
+        status_typechange="#a3a3a3",
+        status_untracked="#d4d4d4",
+        status_conflict="#fafafa",
+        graph_lanes=(
+            "#fafafa",
+            "#d4d4d4",
+            "#a3a3a3",
+            "#737373",
+            "#525252",
+            "#404040",
+            "#262626",
+        ),
+    ),
+)
+
+GROVE_THEMES = (
+    GROVE_DARK_THEME,
+    GROVE_LIGHT_THEME,
+    GROVE_DRACULA_THEME,
+    GROVE_SUPER_DARK_THEME,
+)
+GROVE_THEME_NAMES = tuple(theme.name for theme in GROVE_THEMES)
+GROVE_THEME_LABELS = {
+    GROVE_DARK_THEME_NAME: "Zinc Dark",
+    GROVE_LIGHT_THEME_NAME: "Zinc Light",
+    GROVE_DRACULA_THEME_NAME: "Dracula",
+    GROVE_SUPER_DARK_THEME_NAME: "Super Dark",
+}

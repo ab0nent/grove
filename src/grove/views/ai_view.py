@@ -152,9 +152,15 @@ class AIView(Vertical):
         if not detail:
             self.set_status("… Checking Ollama", "dim")
         elif self.app.ai_available:
-            self.set_status(f"● {detail}", theme.GREEN)
+            self.set_status(
+                f"● {detail}",
+                theme.status_style(self.app.current_theme, "A", theme.GREEN),
+            )
         else:
-            self.set_status(f"● {detail}", theme.RED)
+            self.set_status(
+                f"● {detail}",
+                theme.status_style(self.app.current_theme, "U", theme.RED),
+            )
 
     def set_status(self, text: str, color: str = "") -> None:
         from rich.text import Text

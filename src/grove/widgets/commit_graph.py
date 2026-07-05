@@ -13,6 +13,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.theme import Theme
 from textual.widgets import DataTable, Input
 
 from grove.git.graph import GraphBuilder, GraphRow
@@ -67,18 +68,20 @@ LANE_COLORS = [
 ]
 
 
-def lane_color(lane: int) -> str:
+def lane_color(lane: int, current_theme: Theme | None = None) -> str:
+    if current_theme is not None:
+        return theme.graph_lane_color(current_theme, lane)
     return LANE_COLORS[lane % len(LANE_COLORS)]
 
 
-def render_graph_cell(row: GraphRow) -> Text:
+def render_graph_cell(row: GraphRow, current_theme: Theme | None = None) -> Text:
     connected = [row.lane, *row.closed, *row.opened]
     lo, hi = min(connected), max(connected)
     text = Text()
     for col in range(row.width):
         above = col < len(row.above) and row.above[col]
         below = col < len(row.below) and row.below[col]
-        color = lane_color(col)
+        color = lane_color(col, current_theme)
         if col == row.lane:
             char = "●"
         elif col in row.opened and (above or col in row.closed):
@@ -91,7 +94,7 @@ def render_graph_cell(row: GraphRow) -> Text:
             char = "│"
         elif lo < col < hi:
             char = "─"
-            color = lane_color(row.lane)
+            color = lane_color(row.lane, current_theme)
         else:
             char = " "
         text.append(char, style=color)
@@ -99,14 +102,18 @@ def render_graph_cell(row: GraphRow) -> Text:
         text.truncate(GRAPH_MAX_COLUMNS - 2)
         text.append("»", style="dim")
         if row.lane >= GRAPH_MAX_COLUMNS - 2:
-            text.append("●", style=lane_color(row.lane))
+            text.append("●", style=lane_color(row.lane, current_theme))
     return text
 
 
-def render_subject_cell(commit: Commit, max_width: int) -> Text:
+def render_subject_cell(
+    commit: Commit, max_width: int, current_theme: Theme | None = None
+) -> Text:
     text = Text()
+    head_style = theme.status_style(current_theme, "?", theme.YELLOW) if current_theme else theme.YELLOW
+    ref_style = theme.status_style(current_theme, "M", theme.BLUE) if current_theme else theme.BLUE
     for ref in commit.refs:
-        style = f"bold {theme.YELLOW}" if ref == "HEAD" else f"bold {theme.BLUE}"
+        style = f"bold {head_style}" if ref == "HEAD" else f"bold {ref_style}"
         text.append(f"[{ref}] ", style=style)
     text.append(commit.subject)
     text.truncate(max(max_width, 20), overflow="ellipsis")
@@ -168,6 +175,7 @@ class CommitGraphPanel(Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Log: HEAD"
+        self.app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         table = self.query_one(DataTable)
         table.add_column(" ", key="graph")
         table.add_column("Subject", key="subject")
@@ -177,6 +185,9 @@ class CommitGraphPanel(Vertical):
         # startup — grabbing focus when the first chunk lands would flip the
         # active tab back to Log if the user has already switched away
         self.set_ref("HEAD", focus=False)
+
+    def _on_theme_changed(self, _: Theme) -> None:
+        self._rerender_rows()
 
     def set_ref(self, ref: str, *, focus: bool = False) -> None:
         # focus=False by default: selecting a branch in the tree must not steal
@@ -273,9 +284,10 @@ class CommitGraphPanel(Vertical):
 
     def _add_table_row(self, table: DataTable, row: GraphRow, subject_width: int) -> None:
         commit = row.commit
+        current_theme = self.app.current_theme
         table.add_row(
-            render_graph_cell(row),
-            render_subject_cell(commit, subject_width),
+            render_graph_cell(row, current_theme),
+            render_subject_cell(commit, subject_width, current_theme),
             commit.author_name,
             commit.authored_at.strftime("%d.%m.%Y, %H:%M"),
             key=commit.sha,

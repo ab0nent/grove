@@ -152,7 +152,11 @@ class BranchTreePanel(Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Branches"
+        self.app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         self.load_refs()
+
+    def _on_theme_changed(self, _) -> None:
+        self._rebuild(self.query_one(Input).value, keep_expanded=True)
 
     def on_key(self, event) -> None:
         # escape in the filter clears it and returns to the tree, rather than
@@ -211,9 +215,11 @@ class BranchTreePanel(Vertical):
         tree.clear()
         needle = needle.strip().lower()
         current = self._current_branch()
+        current_theme = self.app.current_theme
+        ref_style = theme.status_style(current_theme, "M", theme.BLUE)
         head_label = Text("HEAD  ", style="dim")
         head_label.append("→ ", style="dim")
-        head_label.append(current or "detached", style=f"bold {theme.BLUE}")
+        head_label.append(current or "detached", style=f"bold {ref_style}")
         tree.root.add_leaf(head_label, data="HEAD")
         sections = [("Local", "local"), ("Remote", "remote"), ("Tags", "tag")]
         for label, kind in sections:
@@ -252,23 +258,27 @@ class BranchTreePanel(Vertical):
         return text
 
     def _ref_label(self, name: str, ref: Ref) -> Text:
+        current_theme = self.app.current_theme
+        added_style = theme.status_style(current_theme, "A", theme.GREEN)
+        untracked_style = theme.status_style(current_theme, "?", theme.YELLOW)
+        conflict_style = theme.status_style(current_theme, "U", theme.RED)
         if ref.is_head:
-            label = Text("✓ ", style=f"bold {theme.GREEN}")
+            label = Text("✓ ", style=f"bold {added_style}")
             label.append(name, style="bold")
             label.append("  current", style="dim")
         elif ref.kind == "remote":
             label = Text(name, style="dim")
         elif ref.kind == "tag":
-            label = Text("# ", style=theme.YELLOW)
+            label = Text("# ", style=untracked_style)
             label.append(name)
         else:
             label = Text(name)
         if ref.ahead:
-            label.append(f"  ↑{ref.ahead}", style=theme.GREEN)
+            label.append(f"  ↑{ref.ahead}", style=added_style)
         if ref.behind:
-            label.append(f"  ↓{ref.behind}", style=theme.RED)
+            label.append(f"  ↓{ref.behind}", style=conflict_style)
         if ref.upstream_gone:
-            label.append("  gone", style=theme.YELLOW)
+            label.append("  gone", style=untracked_style)
         return label
 
     def on_input_changed(self, event: Input.Changed) -> None:

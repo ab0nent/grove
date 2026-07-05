@@ -228,7 +228,14 @@ class CommitDetailsPanel(Vertical):
             self._add_nodes(node.add(label, expand=False), group[name])
         for name in leaves:
             change: FileChange = group[name]
-            label = Text(name, style=STATUS_STYLES.get(change.status, ""))
+            label = Text(
+                name,
+                style=theme.status_style(
+                    self.app.current_theme,
+                    change.status,
+                    STATUS_STYLES.get(change.status, ""),
+                ),
+            )
             if change.old_path:
                 label.append(f"  ← {change.old_path}", style="dim")
             node.add_leaf(label, data=change)
@@ -243,9 +250,11 @@ class CommitDetailsPanel(Vertical):
     ) -> None:
         meta = Text()
         meta.append(f"{message}\n\n", style="bold")
-        meta.append(f"{commit.short_sha} ", style=theme.YELLOW)
+        head_style = theme.status_style(self.app.current_theme, "?", theme.YELLOW)
+        ref_style = theme.status_style(self.app.current_theme, "M", theme.BLUE)
+        meta.append(f"{commit.short_sha} ", style=head_style)
         meta.append(f"{commit.author_name} ", style="bold")
-        meta.append(f"<{commit.author_email}>\n", style=theme.BLUE)
+        meta.append(f"<{commit.author_email}>\n", style=ref_style)
         meta.append(
             f"on {commit.authored_at.strftime('%d.%m.%Y at %H:%M')}\n",
             style="dim",
@@ -260,7 +269,7 @@ class CommitDetailsPanel(Vertical):
                 style="dim",
             )
             shown = ", ".join(branches[:5])
-            meta.append(shown, style=theme.BLUE)
+            meta.append(shown, style=ref_style)
             if len(branches) > 5:
                 meta.append(f" +{len(branches) - 5} more", style="dim")
             meta.append("\n")
@@ -273,16 +282,18 @@ class CommitDetailsPanel(Vertical):
     def _append_refs(self, meta: Text, refs: tuple[str, ...], current_branch: str) -> None:
         detached = current_branch.endswith(" (detached)")
         skip_current = "HEAD" in refs and not detached and current_branch in refs
+        head_style = theme.status_style(self.app.current_theme, "?", theme.YELLOW)
+        ref_style = theme.status_style(self.app.current_theme, "M", theme.BLUE)
         first = True
         for ref in refs:
             if skip_current and ref == current_branch:
                 continue
             if not first:
-                meta.append(", ", style=theme.BLUE)
+                meta.append(", ", style=ref_style)
             first = False
             if ref == "HEAD" and skip_current:
-                meta.append(f"HEAD -> {current_branch}", style=f"bold {theme.YELLOW}")
+                meta.append(f"HEAD -> {current_branch}", style=f"bold {head_style}")
             elif ref == "HEAD":
-                meta.append("HEAD", style=f"bold {theme.YELLOW}")
+                meta.append("HEAD", style=f"bold {head_style}")
             else:
-                meta.append(ref, style=theme.BLUE)
+                meta.append(ref, style=ref_style)
