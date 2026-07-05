@@ -93,7 +93,7 @@ async def type_text(pilot, text):
 
 
 async def open_terminal_tab(app, pilot):
-    await pilot.press("5")
+    await pilot.press("4")
     await wait_for(lambda: bool(app.query(Terminal)), message="no session opened")
     await wait_for(lambda: isinstance(app.focused, Terminal), message="shell never focused")
     return app.query_one(Terminal)
@@ -165,7 +165,7 @@ async def test_terminal_session_management(repo, monkeypatch):
         # re-activating the tab spawns a fresh session
         await pilot.press("2")
         await pilot.pause()
-        await pilot.press("5")
+        await pilot.press("4")
         await wait_for(lambda: bool(app.query(Terminal)), message="respawn on activation")
 
 

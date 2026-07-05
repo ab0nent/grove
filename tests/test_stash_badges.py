@@ -115,7 +115,7 @@ async def test_stash_tab_end_to_end(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(170, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         await pilot.pause(0.5)
 
         view = app.query_one(StashView)
@@ -148,7 +148,7 @@ async def test_stash_tab_empty_state(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         await pilot.pause(0.5)
         header = app.query_one("#stash-files-header", Static)
         assert "No stashes" in str(header.render())

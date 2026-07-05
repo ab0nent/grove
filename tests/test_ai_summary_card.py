@@ -121,7 +121,7 @@ async def test_stash_summary_lands_in_stash_card(repo):
 
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("3")  # Stash tab
+        await pilot.press("5")  # Stash tab
         view = app.query_one(StashView)
         await wait_for_rows(pilot, view.query_one("#stash-list", DataTable))
         card = view.query_one(AISummaryCard)

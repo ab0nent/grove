@@ -21,7 +21,7 @@ async def test_enabling_persists_and_runs_health_check(repo, monkeypatch, tmp_pa
 
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         await pilot.pause()
         app.query_one("#ollama-enabled", Checkbox).value = True  # fires Checkbox.Changed
         for _ in range(50):
@@ -43,7 +43,7 @@ async def test_model_dropdown_lists_server_models_and_applies_pick(repo, monkeyp
 
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         for _ in range(50):
             if app.ai_models:
                 break
@@ -71,7 +71,7 @@ async def test_unpulled_model_stays_selectable(repo, monkeypatch, tmp_path):
 
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         for _ in range(50):
             if app.ai_models:
                 break
@@ -88,7 +88,7 @@ async def test_apply_button_applies_like_submit(repo, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         await pilot.pause()
         app.query_one("#ollama-url", Input).value = "http://127.0.0.1:11434"
         app.query_one("#ai-apply", Button).press()
@@ -101,7 +101,7 @@ async def test_apply_preserves_non_ai_settings(repo, monkeypatch, tmp_path):
     GroveConfig(nerd_font_icons=True).save()
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         await pilot.pause()
         app.query_one("#ai-apply", Button).press()
         await pilot.pause()
@@ -115,7 +115,7 @@ async def test_docs_links_open_browser(repo, monkeypatch, tmp_path):
     app = GroveApp(repo)
     monkeypatch.setattr(app, "open_url", lambda url, **kwargs: opened.append(url))
     async with app.run_test(size=(160, 48)) as pilot:
-        await pilot.press("4")
+        await pilot.press("6")
         await pilot.pause()
         # real clicks, not direct action calls: the @click actions must resolve on
         # the docs widget itself. "New to Ollama? " is 15 chars, then the links.

@@ -108,7 +108,7 @@ async def test_stash_tab_space_selects_even_from_stash_list(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         await pilot.pause(0.5)
         files = app.query_one("#stash-files", DataTable)
         # a.txt (modified) plus new.txt (untracked, from the stash's ^3 parent)
@@ -158,7 +158,7 @@ async def test_untracked_stash_file_opens_diff(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         await pilot.pause(0.5)
         files = app.query_one("#stash-files", DataTable)
         assert await _wait_for(pilot, lambda: files.row_count == 2)
@@ -182,7 +182,7 @@ async def test_stash_files_click_vs_double_click_and_d(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         await pilot.pause(0.5)
         files = app.query_one("#stash-files", DataTable)
         assert await _wait_for(pilot, lambda: files.row_count == 2)
@@ -225,7 +225,7 @@ async def test_stash_selected_then_unstash_end_to_end(repo):
         assert len(await service.stashes()) == 1
 
         # Stash tab: `u` on the stash list applies the whole stash back
-        await pilot.press("3")
+        await pilot.press("5")
         stash_table = app.query_one("#stash-list", DataTable)
         assert await _wait_for(pilot, lambda: stash_table.row_count == 1)
         await pilot.press("u")
@@ -245,7 +245,7 @@ async def test_stash_delete_confirms_and_cancels(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
-        await pilot.press("3")
+        await pilot.press("5")
         stash_table = app.query_one("#stash-list", DataTable)
         assert await _wait_for(pilot, lambda: stash_table.row_count == 1)
 

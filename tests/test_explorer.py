@@ -15,7 +15,7 @@ from grove.widgets.confirm_modal import ConfirmModal
 
 
 async def open_explorer(app, pilot):
-    await pilot.press("6")
+    await pilot.press("3")
     await pilot.pause(0.2)
     assert app.query_one(TabbedContent).active == "tab-explorer"
     return app.query_one(ExplorerView)

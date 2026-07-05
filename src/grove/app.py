@@ -9,6 +9,7 @@ from pathlib import Path
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.content import Content
 from textual.widgets import Static, TabbedContent, TabPane
 
 from grove.ai import AIService
@@ -375,14 +376,14 @@ class GroveApp(App):
                 tooltip="Local Changes — review, commit, and manage uncommitted files"),
         Binding("2", "show_tab('tab-log')", "Log", show=False,
                 tooltip="Log — commit graph, branches, and history actions"),
-        Binding("3", "show_tab('tab-stash')", "Stash", show=False,
-                tooltip="Stash — stashed changesets"),
-        Binding("4", "show_tab('tab-ai')", "AI", show=False,
-                tooltip="AI — enable and configure the local Ollama assistant"),
-        Binding("5", "show_tab('tab-terminal')", "Terminal", show=False,
-                tooltip="Terminal — shell sessions in tabs, started in the repository root"),
-        Binding("6", "show_tab('tab-explorer')", "Explorer", show=False,
+        Binding("3", "show_tab('tab-explorer')", "Explorer", show=False,
                 tooltip="Explorer — browse the work tree and edit files"),
+        Binding("4", "show_tab('tab-terminal')", "Terminal", show=False,
+                tooltip="Terminal — shell sessions in tabs, started in the repository root"),
+        Binding("5", "show_tab('tab-stash')", "Stash", show=False,
+                tooltip="Stash — stashed changesets"),
+        Binding("6", "show_tab('tab-ai')", "AI", show=False,
+                tooltip="AI — enable and configure the local Ollama assistant"),
         # hidden too: rarely used, and it stays reachable via the command palette
         Binding("ctrl+shift+l", "toggle_theme", "Theme", show=False,
                 tooltip="Switch between Grove's dark and light themes"),
@@ -455,22 +456,32 @@ class GroveApp(App):
             # reload preserves expansion and never touches the editor buffer
             self.query_one(ExplorerView).refresh_tree()
 
+    @staticmethod
+    def _tab_title(number: str, name: str) -> Content:
+        # the number styled like a footer key ($primary bold, the same colors
+        # GroveFooter gives .footer-key--key), so it reads as the tab's hotkey
+        # rather than as part of the name
+        return Content.from_markup(f"[bold $primary]{number}[/] {name}")
+
     def compose(self) -> ComposeResult:
         # tab labels carry their switch key (JetBrains tool-window numbers) —
-        # the 1–6 bindings are footer-hidden, so this is where the keys show
+        # the 1–6 bindings are footer-hidden, so this is where the keys show;
+        # ordered by frequency of use: the two core git surfaces, then the
+        # everyday workspaces, then occasional Stash, with the visit-once
+        # AI settings form last
         with TabbedContent(initial="tab-log"):
-            with TabPane("1 Local Changes", id="tab-local-changes"):
+            with TabPane(self._tab_title("1", "Local Changes"), id="tab-local-changes"):
                 yield ChangesView(self.git)
-            with TabPane("2 Log", id="tab-log"):
+            with TabPane(self._tab_title("2", "Log"), id="tab-log"):
                 yield LogView(self.git)
-            with TabPane("3 Stash", id="tab-stash"):
-                yield StashView(self.git)
-            with TabPane("4 AI", id="tab-ai"):
-                yield AIView()
-            with TabPane("5 Terminal", id="tab-terminal"):
-                yield TerminalView(self.repo_path)
-            with TabPane("6 Explorer", id="tab-explorer"):
+            with TabPane(self._tab_title("3", "Explorer"), id="tab-explorer"):
                 yield ExplorerView(self.repo_path)
+            with TabPane(self._tab_title("4", "Terminal"), id="tab-terminal"):
+                yield TerminalView(self.repo_path)
+            with TabPane(self._tab_title("5", "Stash"), id="tab-stash"):
+                yield StashView(self.git)
+            with TabPane(self._tab_title("6", "AI"), id="tab-ai"):
+                yield AIView()
         # overlay layer: sits on the empty right end of the tab bar row without
         # taking layout space; same link-action pattern as the modal ✕ close controls
         quit_corner = Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")

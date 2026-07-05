@@ -113,8 +113,9 @@ The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
 The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5`/`6` switch tabs (Local Changes /
-Log / Stash / AI / Terminal / Explorer — each tab label carries its number,
-JetBrains tool-window style, so the keys stay off the footer — every control,
+Log / Explorer / Terminal / Stash / AI — each tab label carries its number,
+JetBrains tool-window style, highlighted in the same color as the footer's
+hotkeys, so the keys stay off the footer — every control,
 footer keys and buttons and inputs alike, shows a hover
 tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
@@ -244,7 +245,7 @@ file opens the matching diff — the commit's diff or the range diff.
 
 ## Terminal
 
-`5` opens the Terminal tab: real shell sessions (your `$SHELL`, started in the
+`4` opens the Terminal tab: real shell sessions (your `$SHELL`, started in the
 repository root) in subtabs, like the IDE's terminal tool window. Opening the
 tab with no sessions running starts one. While the shell is focused, every key
 belongs to the shell — `1`–`6`, `q`, and friends are typed into it, not handled
@@ -262,7 +263,7 @@ which now also covers `ctrl+q`).
 
 ## Explorer
 
-`6` opens the Explorer tab: the project's work tree as a file tree on the left
+`3` opens the Explorer tab: the project's work tree as a file tree on the left
 (the `.git` directory is hidden) and editor subtabs on the right, like an
 IDE's editor tabs. A single click in the tree only selects — nothing opens.
 `Enter` on a file or a double click opens it in its own subtab (an
@@ -377,7 +378,7 @@ Setup: install Ollama, then pull a small code model (the default):
 ollama pull qwen2.5-coder:3b
 ```
 
-Then open the AI tab (`4`), tick **Use Ollama**, and set the address (press Enter in
+Then open the AI tab (`6`), tick **Use Ollama**, and set the address (press Enter in
 the field or the **Apply** button beside it). The model is a dropdown listing the
 models the server reports as pulled — Grove asks Ollama for them on every health
 check, and picking one applies immediately; if the configured model isn't pulled it
