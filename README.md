@@ -154,7 +154,9 @@ longer in the working tree, e.g. a deleted change, is refused with a notice).
 Grove auto-refreshes: every few seconds it fingerprints HEAD, refs, and the working
 tree, and reloads only the panes whose data actually changed — cursor positions and
 expanded branch folders are preserved, so external commits show up without any
-interaction.
+interaction. While your focus is inside a Terminal shell the poll pauses (no git
+pane is on screen, and the fingerprint walks the whole working tree); the first
+tick after you leave the shell catches up.
 
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), `author:name`, or `code:string` — pickaxe search (`git log -S`) for the

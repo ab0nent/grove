@@ -432,6 +432,13 @@ class GroveApp(App):
         """Auto-refresh: reload only what a repo/worktree fingerprint says has changed."""
         if len(self.screen_stack) > 1:
             return  # don't reshuffle data underneath a modal
+        from grove.widgets.terminal import Terminal
+
+        if isinstance(self.focused, Terminal):
+            # the user is typing into a shell and no git pane is on screen —
+            # skip the fingerprint (a full worktree walk every tick); the
+            # first tick after focus leaves the shell catches up
+            return
         try:
             repo_state, worktree_state = await self.git.fingerprint()
         except GitError:

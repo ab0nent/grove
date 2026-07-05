@@ -6,6 +6,7 @@ from grove.app import GroveApp
 from grove.git.service import GitService
 from grove.widgets.changes_list import ChangesListPanel
 from grove.widgets.commit_graph import CommitGraphPanel
+from grove.widgets.terminal import Terminal
 from tests.conftest import git
 
 
@@ -83,3 +84,29 @@ async def test_poll_without_changes_is_quiet(repo):
         await pilot.pause(0.2)
         assert table.cursor_row == 2
         assert table.row_count == 4
+
+
+async def test_poll_paused_while_shell_has_focus(repo, monkeypatch):
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await app._poll_check()  # baseline
+        baseline = app._worktree_state
+
+        await pilot.press("4")  # Terminal tab spawns and focuses a shell
+        for _ in range(100):
+            if isinstance(app.focused, Terminal):
+                break
+            await pilot.pause(0.05)
+        assert isinstance(app.focused, Terminal)
+
+        (repo / "a.txt").write_text("changed while the shell had focus\n")
+        await app._poll_check()  # skipped: no fingerprint while typing into a shell
+        assert app._worktree_state == baseline
+
+        app.action_show_tab("tab-local-changes")
+        await pilot.pause(0.1)
+        await app._poll_check()  # first tick after leaving the shell catches up
+        assert app._worktree_state != baseline
+        await pilot.pause(0.3)  # let the spawned refresh workers finish before teardown

@@ -582,9 +582,9 @@ class CommitGraphPanel(Vertical):
         from grove.widgets.message_modal import MessageModal
 
         try:
-            messages = [await self.git.commit_message(c.sha) for c in reversed(run)]
+            messages = await self.git.commit_messages([c.sha for c in reversed(run)])
         except GitError as error:
-            self.notify(error.stderr.strip() or str(error), severity="error", title="git show")
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git log")
             return
         count = len(run)
 

@@ -47,6 +47,21 @@ async def test_commit_files_and_message(repo):
     assert await service.commit_message(root.sha) == "initial"
 
 
+async def test_commit_messages_batch_keeps_order(repo):
+    service = GitService(repo)
+    git(repo, "commit", "--allow-empty", "-m", "with body\n\nmore detail")
+    commits = await service.log()
+    by_subject = {c.subject: c.sha for c in commits}
+    # deliberately non-chronological: the one batched call must keep argument order
+    shas = [by_subject[s] for s in ("edit a", "with body", "initial")]
+    assert await service.commit_messages(shas) == [
+        "edit a",
+        "with body\n\nmore detail",
+        "initial",
+    ]
+    assert await service.commit_messages([]) == []
+
+
 async def test_current_branch_named_detached_and_unborn(repo, tmp_path_factory):
     service = GitService(repo)
     assert await service.current_branch() == "main"

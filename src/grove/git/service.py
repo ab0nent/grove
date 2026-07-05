@@ -54,6 +54,11 @@ READONLY_COMMANDS = frozenset(
 )
 
 
+# How many ahead/behind ``rev-list --count`` processes may run at once while
+# augmenting refs with divergence badges (see ``_augment_divergence``).
+DIVERGENCE_CONCURRENCY = 4
+
+
 class ReadOnlyViolation(Exception):
     """Raised when something tries to run a git subcommand that could mutate the repo."""
 
@@ -871,8 +876,16 @@ class GitService:
         ]
         if not pending:
             return refs
+        # bound the fan-out: a branch-heavy repo would otherwise spawn one git
+        # process per upstream-less branch all at once on every refs reload
+        semaphore = asyncio.Semaphore(DIVERGENCE_CONCURRENCY)
+
+        async def bounded(local: str, remote: str) -> tuple[int, int]:
+            async with semaphore:
+                return await self._divergence(local, remote)
+
         counts = await asyncio.gather(
-            *(self._divergence(ref.name, f"origin/{ref.name}") for _, ref in pending),
+            *(bounded(ref.name, f"origin/{ref.name}") for _, ref in pending),
             return_exceptions=True,
         )
         for (index, ref), result in zip(pending, counts):
@@ -897,6 +910,15 @@ class GitService:
 
     async def commit_message(self, sha: str) -> str:
         return (await self._run("show", "-s", "--format=%B", sha)).strip()
+
+    async def commit_messages(self, shas: Sequence[str]) -> list[str]:
+        """Full messages of *shas*, in the given order, in one git call
+        (``--no-walk=unsorted`` reads exactly the listed commits without
+        reordering them)."""
+        if not shas:
+            return []
+        output = await self._run("log", "--no-walk=unsorted", "--format=%B%x00", *shas)
+        return [part.strip() for part in output.split("\0")[:-1]]
 
     async def commit_files(self, commit: Commit) -> list[FileChange]:
         if commit.parents:
