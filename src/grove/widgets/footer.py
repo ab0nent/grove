@@ -1,5 +1,6 @@
-"""App footer: standard Textual Footer, but the tab-switch keys and the quit
-key are pushed to the right edge, sitting just before the command-palette key."""
+"""App footer: standard Textual Footer, but the quit key (and any tab-switch
+key, should one ever be footer-shown again — the 1–6 numbers live in the tab
+labels now) is pushed to the right edge, just before the command-palette key."""
 
 from __future__ import annotations
 

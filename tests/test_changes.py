@@ -258,6 +258,38 @@ async def test_rollback_key_discards_changes(repo):
         assert (repo / "a.txt").read_text() == "one\nmore\n"
 
 
+async def test_footer_file_keys_follow_the_cursor_file_status(repo):
+    from textual.widgets._footer import FooterKey
+
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "new.txt").write_text("hello\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _changes_panel(app, pilot, 2)
+        assert [(c.status, c.path) for c in panel._changes] == [
+            ("M", "a.txt"),
+            ("?", "new.txt"),
+        ]
+
+        def footer_actions():
+            return {key.action for key in app.query(FooterKey)}
+
+        # cursor on the modified file: the untracked-only keys hide
+        actions = footer_actions()
+        assert {"rollback", "file_history", "open_in_explorer"} <= actions
+        assert not {"track", "ignore", "delete", "untrack"} & actions
+
+        await pilot.press("down")  # onto the untracked file
+        await pilot.pause(0.1)
+        actions = footer_actions()
+        assert {"track", "ignore", "delete", "open_in_explorer"} <= actions
+        assert "file_history" not in actions  # untracked files have no history
+        assert "untrack" not in actions
+        # the modified file is marked by default, so rollback would still act on it
+        assert "rollback" in actions
+
+
 async def _changes_panel(app, pilot, rows):
     """Switch to Local Changes and wait for the file table to populate."""
     await pilot.press("1")

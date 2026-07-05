@@ -368,19 +368,23 @@ class GroveApp(App):
     """
 
     BINDINGS = [
-        Binding("1", "show_tab('tab-local-changes')", "Changes",
+        # hidden from the footer: the numbers live in the tab labels themselves
+        # ("1 Local Changes"), JetBrains tool-window style, so repeating all six
+        # in the footer only ate width the panel keys need
+        Binding("1", "show_tab('tab-local-changes')", "Changes", show=False,
                 tooltip="Local Changes — review, commit, and manage uncommitted files"),
-        Binding("2", "show_tab('tab-log')", "Log",
+        Binding("2", "show_tab('tab-log')", "Log", show=False,
                 tooltip="Log — commit graph, branches, and history actions"),
-        Binding("3", "show_tab('tab-stash')", "Stash",
+        Binding("3", "show_tab('tab-stash')", "Stash", show=False,
                 tooltip="Stash — stashed changesets"),
-        Binding("4", "show_tab('tab-ai')", "AI",
+        Binding("4", "show_tab('tab-ai')", "AI", show=False,
                 tooltip="AI — enable and configure the local Ollama assistant"),
-        Binding("5", "show_tab('tab-terminal')", "Terminal",
+        Binding("5", "show_tab('tab-terminal')", "Terminal", show=False,
                 tooltip="Terminal — shell sessions in tabs, started in the repository root"),
-        Binding("6", "show_tab('tab-explorer')", "Explorer",
+        Binding("6", "show_tab('tab-explorer')", "Explorer", show=False,
                 tooltip="Explorer — browse the work tree and edit files"),
-        Binding("ctrl+shift+l", "toggle_theme", "Theme",
+        # hidden too: rarely used, and it stays reachable via the command palette
+        Binding("ctrl+shift+l", "toggle_theme", "Theme", show=False,
                 tooltip="Switch between Grove's dark and light themes"),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
@@ -452,18 +456,20 @@ class GroveApp(App):
             self.query_one(ExplorerView).refresh_tree()
 
     def compose(self) -> ComposeResult:
+        # tab labels carry their switch key (JetBrains tool-window numbers) —
+        # the 1–6 bindings are footer-hidden, so this is where the keys show
         with TabbedContent(initial="tab-log"):
-            with TabPane("Local Changes", id="tab-local-changes"):
+            with TabPane("1 Local Changes", id="tab-local-changes"):
                 yield ChangesView(self.git)
-            with TabPane("Log", id="tab-log"):
+            with TabPane("2 Log", id="tab-log"):
                 yield LogView(self.git)
-            with TabPane("Stash", id="tab-stash"):
+            with TabPane("3 Stash", id="tab-stash"):
                 yield StashView(self.git)
-            with TabPane("AI", id="tab-ai"):
+            with TabPane("4 AI", id="tab-ai"):
                 yield AIView()
-            with TabPane("Terminal", id="tab-terminal"):
+            with TabPane("5 Terminal", id="tab-terminal"):
                 yield TerminalView(self.repo_path)
-            with TabPane("Explorer", id="tab-explorer"):
+            with TabPane("6 Explorer", id="tab-explorer"):
                 yield ExplorerView(self.repo_path)
         # overlay layer: sits on the empty right end of the tab bar row without
         # taking layout space; same link-action pattern as the modal ✕ close controls

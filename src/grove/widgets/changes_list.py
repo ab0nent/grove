@@ -182,6 +182,7 @@ class ChangesListPanel(Vertical):
             )
         if not changes:
             self.post_message(self.Emptied())
+            self.screen.refresh_bindings()  # every file key gates off with the list empty
             return
         try:
             index = table.get_row_index(previous_path)
@@ -191,11 +192,16 @@ class ChangesListPanel(Vertical):
         # explicit post: RowHighlighted won't fire if the index is unchanged,
         # but the file's diff content may have — the diff panel must reload
         self.post_message(self.FileSelected(changes[index]))
+        # same reason: statuses may have changed under an unmoved cursor
+        self.screen.refresh_bindings()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         index = event.cursor_row
         if 0 <= index < len(self._changes):
             self.post_message(self.FileSelected(self._changes[index]))
+        # the footer keys are gated on the highlighted file's status
+        # (check_action below), and gates only re-evaluate on an explicit refresh
+        self.screen.refresh_bindings()
 
     def _selected_change(self) -> WorkingChange | None:
         row = self.query_one(DataTable).cursor_row
@@ -234,6 +240,8 @@ class ChangesListPanel(Vertical):
         )
         if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
             table.move_cursor(row=table.cursor_row + 1, animate=False)
+        # marks feed the status gates too (an action targets marked files first)
+        self.screen.refresh_bindings()
 
     def _targets(self, statuses: set[str]) -> list[str]:
         """Marked files with an eligible status, else the cursor file if eligible."""
@@ -244,6 +252,35 @@ class ChangesListPanel(Vertical):
             if change is not None and change.status in statuses:
                 targets = [change.path]
         return targets
+
+    # footer key → the statuses it can act on, mirroring each action's _targets call
+    _ACTION_STATUSES = {
+        "track": {"?"},
+        "ignore": {"?"},
+        "delete": {"?"},
+        "untrack": {"A"},
+        "rollback": {"M", "D", "T", "R"},
+    }
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Only offer keys that would act (JetBrains-style: actions follow the
+        selection) — the footer stays short and every key shown actually works.
+        The gates depend on the cursor, the marks, and the statuses, so the
+        highlight handler, the mark toggle, and the status refresh all call
+        refresh_bindings()."""
+        statuses = self._ACTION_STATUSES.get(action)
+        if statuses is not None:
+            return bool(self._targets(statuses)) or None
+        if action in ("file_history", "open_in_explorer"):
+            change = self._selected_change()
+            if change is None:
+                return None
+            if action == "file_history":  # untracked files have no history
+                return change.status != "?" or None
+            return change.status != "D" or None  # a deleted file has nothing on disk
+        if action in ("toggle_select", "commit", "stash"):
+            return bool(self._changes) or None
+        return True
 
     def action_track(self) -> None:
         targets = self._targets({"?"})

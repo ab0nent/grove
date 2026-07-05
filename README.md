@@ -113,14 +113,20 @@ The binary is platform-specific (build on the OS/arch you'll run it on) and
 self-extracts on launch, so startup takes a moment longer than `uv run grove`.
 
 The app opens on the Log tab. Keys: `1`/`2`/`3`/`4`/`5`/`6` switch tabs (Local Changes /
-Log / Stash / AI / Terminal / Explorer — shown on the right side of the footer, next to the command palette
-key — every control, footer keys and buttons and inputs alike, shows a hover
+Log / Stash / AI / Terminal / Explorer — each tab label carries its number,
+JetBrains tool-window style, so the keys stay off the footer — every control,
+footer keys and buttons and inputs alike, shows a hover
 tooltip describing what it does), arrows to navigate, `/` search, `h` file history,
 `s` toggle unified/side-by-side diff (with the diff focused; on the file list it stashes),
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
-footer with the tab keys; there is no manual refresh key — refresh is automatic, see
-below), `ctrl+shift+l` switches between the dark and light themes and saves the choice.
+footer; there is no manual refresh key — refresh is automatic, see
+below), `ctrl+shift+l` switches between the dark and light themes and saves the
+choice (off the footer too; it's in the command palette). The footer shows only
+the keys that would currently do something: on the Local Changes file list,
+actions follow the highlighted file and the marks, so e.g. *Add to VCS* /
+*Ignore* / *Delete* appear only when an untracked file is targeted, *Untrack*
+only for a newly added one, and *Rollback* only for tracked changes.
 Quitting always asks for confirmation first: `q`, `Escape` (when nothing
 more local consumes it — modals, the commit editor, and the search/filter inputs
 use Escape to dismiss or clear themselves first), and the `✕ quit` control in the
