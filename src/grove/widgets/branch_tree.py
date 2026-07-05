@@ -108,14 +108,46 @@ class BranchTreePanel(Vertical):
         yield tree
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """The branch keys follow the selected node (JetBrains-style): rename
+        and delete offer themselves for local branches only, compare for any
+        ref but the HEAD row, rebase/merge for other branches, pull/push only
+        on a checked-out branch. The highlight handler and _rebuild call
+        refresh_bindings() so the footer tracks the cursor."""
+        try:
+            tree = self.query_one(Tree)
+            filter_input = self.query_one("#branch-filter", Input)
+        except NoMatches:
+            return None  # children not composed yet
+        if self.screen.focused is filter_input:
+            return None  # keys type into the filter input, not the tree
         if action == "checkout":
             # the priority enter binding fires even from the filter Input —
             # gate it to the tree so enter there stays the Input's own
             # (screen.focused, not has_focus — see on_tree_node_highlighted)
-            try:
-                return (self.screen.focused is self.query_one(Tree)) or None
-            except NoMatches:
+            if self.screen.focused is not tree:
                 return None
+            node = tree.cursor_node
+            if node is not None and node.allow_expand:
+                # gated off, the key falls through to Tree's own hidden enter,
+                # which toggles the section or folder
+                return None
+            ref = self._selected_ref()
+            return (ref is not None and ref.kind == "local" and not ref.is_head) or None
+        ref = self._selected_ref()
+        if action == "compare":
+            node = tree.cursor_node
+            data = node.data if node is not None else None
+            return (bool(data) and data != "HEAD") or None
+        if action == "rename_branch":
+            return (ref is not None and ref.kind == "local") or None
+        if action == "delete_branch":
+            return (ref is not None and ref.kind == "local" and not ref.is_head) or None
+        if action in ("rebase", "merge"):
+            if self._current_branch() is None:
+                return None  # detached HEAD: nothing to rebase or merge into
+            return (ref is not None and ref.kind != "tag" and not ref.is_head) or None
+        if action in ("update", "push"):
+            return (self._current_branch() is not None) or None  # detached HEAD
         return True
 
     def on_mount(self) -> None:
@@ -195,6 +227,9 @@ class BranchTreePanel(Vertical):
         tree.root.expand()
         if expanded:
             self._restore_expanded(expanded)
+        # a rebuild can leave the cursor where no highlight event fires —
+        # refresh the node-gated keys explicitly
+        self.screen.refresh_bindings()
 
     def _add_group(self, node, group: dict, *, expand: bool) -> None:
         folders = sorted(k for k, v in group.items() if isinstance(v, dict))
@@ -247,6 +282,9 @@ class BranchTreePanel(Vertical):
         # screen.focused, not has_focus: the latter is set by the queued
         # Focus event and still reads False for a highlight posted right
         # after focus() (Screen.set_focus assigns focused synchronously).
+        # the branch keys are gated on the highlighted node (check_action),
+        # and gates only re-evaluate on an explicit refresh
+        self.screen.refresh_bindings()
         data = event.node.data
         if not data or data == self._preview_ref:
             return

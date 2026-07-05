@@ -268,6 +268,11 @@ class ChangesListPanel(Vertical):
         The gates depend on the cursor, the marks, and the statuses, so the
         highlight handler, the mark toggle, and the status refresh all call
         refresh_bindings()."""
+        focused = self.screen.focused
+        if focused is not None and any(
+            isinstance(node, CommitPanel) for node in focused.ancestors_with_self
+        ):
+            return None  # the letters are text in the commit message editor
         statuses = self._ACTION_STATUSES.get(action)
         if statuses is not None:
             return bool(self._targets(statuses)) or None

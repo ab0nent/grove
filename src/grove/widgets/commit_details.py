@@ -9,6 +9,7 @@ from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import Static, Tree
 
 from grove.git.models import Commit, FileChange
@@ -131,9 +132,30 @@ class CommitDetailsPanel(Vertical):
         self.app.open_in_explorer(target)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "summarize" and not self.app.ai_available:
-            return None  # hide the footer key while AI is off
+        """d/h/o act on the file under the tree cursor, so they hide on
+        directories and before a commit loads — the highlight handler and
+        _load call refresh_bindings()."""
+        if action == "summarize":
+            if not self.app.ai_available:
+                return None  # hide the footer key while AI is off
+            return (self._commit is not None) or None
+        if action in ("open_diff", "file_history", "open_in_explorer"):
+            try:
+                change = self._cursor_change()
+            except NoMatches:
+                return None  # children not composed yet
+            if change is None:
+                return None  # cursor on a directory, or nothing loaded yet
+            if action == "open_diff" and self._commit is None:
+                return None
+            if action == "open_in_explorer" and change.status == "D":
+                return None  # deleted by this commit — nothing on disk to open
         return True
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        # d/h/o follow the cursor (file leaf vs directory) — gates only
+        # re-evaluate on an explicit refresh
+        self.screen.refresh_bindings()
 
     def action_summarize(self) -> None:
         if not self.app.ai_available:
@@ -186,6 +208,9 @@ class CommitDetailsPanel(Vertical):
             return  # children not mounted yet, or already unmounted at shutdown
         self._render_files(files)
         self._render_meta(commit, message, len(files), branches, current_branch)
+        # rebuilding the tree may not move its cursor, so no highlight event
+        # fires — refresh the cursor-gated keys explicitly
+        self.screen.refresh_bindings()
 
     def _render_files(self, files: list[FileChange]) -> None:
         tree = self.query_one("#files-tree", Tree)

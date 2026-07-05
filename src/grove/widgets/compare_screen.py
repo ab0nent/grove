@@ -161,6 +161,12 @@ class CompareScreen(ModalScreen[None]):
         else:
             self.files_scope = "range"
             self._show_range_files()
+        self.refresh_bindings()  # the f scope toggle gates on commits existing
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "toggle_files_scope" and not self._commits:
+            return None  # no commits in the range: only the all-files view exists
+        return True
 
     # ----- files pane ------------------------------------------------------
 
@@ -171,6 +177,7 @@ class CompareScreen(ModalScreen[None]):
         table.clear()
         for change in files:
             table.add_row(render_file(change), key=f"{id(change)}")
+        self.refresh_bindings()  # the table's d/enter gate on rows having landed
 
     def _show_range_files(self) -> None:
         self._populate_files(

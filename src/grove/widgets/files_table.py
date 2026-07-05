@@ -20,6 +20,11 @@ class FilesTable(DataTable):
         Binding("enter", "select_cursor", "Diff", show=False),
     ]
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "select_cursor" and not self.row_count:
+            return None  # empty table: nothing under the cursor to open
+        return True
+
     async def _on_click(self, event: events.Click) -> None:
         # DataTable posts RowSelected when a click lands on the row already
         # under the cursor — with one file in the pane every click does that,

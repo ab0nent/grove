@@ -96,6 +96,7 @@ class StashView(Horizontal):
             self.query_one("#stash-files-header", Static).update(
                 Text("No stashes", style="dim")
             )
+        self.screen.refresh_bindings()  # every key here gates on the selection
 
     @work(exclusive=True, group="stash-files")
     async def _show_files(self, entry: StashEntry) -> None:
@@ -113,6 +114,7 @@ class StashView(Horizontal):
         table.clear()
         for change in files:
             table.add_row(self._render_row(change), key=change.path)
+        self.screen.refresh_bindings()  # space/d gate on the files having landed
 
     def _update_files_header(self) -> None:
         if self._current is None:
@@ -184,8 +186,15 @@ class StashView(Horizontal):
             files.move_cursor(row=row + 1, animate=False)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Every key here acts on the selected stash (or its files), so all of
+        them hide while there is none — refresh_stashes and _show_files call
+        refresh_bindings() when the selection or its file list lands."""
         if action == "summarize" and not self.app.ai_available:
             return None  # hide the footer key while AI is off
+        if self._current is None:
+            return None  # no stashes (or none loaded yet)
+        if action in ("toggle_select", "open_diff") and not self._files:
+            return None  # the selected stash's files haven't loaded yet
         return True
 
     def action_summarize(self) -> None:

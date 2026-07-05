@@ -6,9 +6,11 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
+from textual.css.query import NoMatches
 
 from grove.git.service import GitError, GitService
 from grove.widgets.changes_list import ChangesListPanel
+from grove.widgets.commit_panel import CommitPanel
 from grove.widgets.diff_view import DiffPanel
 
 
@@ -31,6 +33,23 @@ class ChangesView(Horizontal):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "summarize" and not self.app.ai_available:
             return None  # hide the footer key while AI is off
+        try:
+            panel = self.query_one(ChangesListPanel)
+        except NoMatches:
+            return None  # children not composed yet
+        if not panel._changes:
+            return None  # nothing in the diff panel to lay out, annotate, or summarize
+        focused = self.screen.focused
+        if focused is not None and any(
+            isinstance(node, CommitPanel) for node in focused.ancestors_with_self
+        ):
+            return None  # the letters are text in the commit message editor
+        if action == "toggle_annotations":
+            change = panel._selected_change()
+            # untracked files have no history to blame; a deleted file has no
+            # working copy for git blame to read
+            if change is None or change.status in ("?", "D"):
+                return None
         return True
 
     def action_summarize(self) -> None:

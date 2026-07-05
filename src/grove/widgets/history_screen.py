@@ -96,6 +96,7 @@ class FileHistoryScreen(ModalScreen[None]):
         self.query_one("#history-modal", Vertical).border_title = (
             f"History: {self.path} — {count} commit{'s' if count != 1 else ''}"
         )
+        self.refresh_bindings()  # the table's d/enter gate on rows having landed
 
     def _selected_commit(self) -> Commit | None:
         row = self.query_one(DataTable).cursor_row

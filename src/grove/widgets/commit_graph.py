@@ -11,6 +11,7 @@ from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import DataTable, Input
 
@@ -201,6 +202,7 @@ class CommitGraphPanel(Vertical):
             title += " (filtered)"
         self.border_title = title
         self.query_one(DataTable).clear()
+        self.screen.refresh_bindings()  # the table is empty until load_more lands
         self.load_more()
 
     @work(exclusive=True)
@@ -263,6 +265,9 @@ class CommitGraphPanel(Vertical):
                 self._restore_sha = None
             if not restored:
                 self.post_message(self.CommitSelected(self._rows[0].commit))
+        # rows landing in a previously empty table don't move the cursor, so
+        # no RowHighlighted fires — refresh the selection-gated keys explicitly
+        self.screen.refresh_bindings()
 
     def _add_table_row(self, table: DataTable, row: GraphRow, subject_width: int) -> None:
         commit = row.commit
@@ -316,14 +321,50 @@ class CommitGraphPanel(Vertical):
         if not self._exhausted and index >= len(self._rows) - LOAD_MORE_THRESHOLD:
             self.load_more()
         self.post_message(self.CommitSelected(self._rows[index].commit))
+        # the history keys are gated on the highlighted commit (check_action),
+        # and gates only re-evaluate on an explicit refresh
+        self.screen.refresh_bindings()
 
     def action_focus_search(self) -> None:
         self.query_one("#log-search", Input).focus()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "summarize" and not self.app.ai_available:
-            return None  # hide the footer key while AI is off
+        """The history keys follow the selected commit (JetBrains-style) —
+        the highlight handler, _reload, and load_more call refresh_bindings()
+        so the footer tracks the cursor and reloads."""
+        try:
+            if self.screen.focused is self.query_one("#log-search", Input):
+                return None  # keys type into the search input, not the graph
+        except NoMatches:
+            return None  # children not composed yet
+        if action == "summarize":
+            if not self.app.ai_available:
+                return None  # hide the footer key while AI is off
+            return (self._selected_commit() is not None) or None
+        if action in ("cherry_pick", "revert_commit"):
+            commit = self._selected_commit()
+            # merge commits are refused (no -m is ever passed)
+            return (commit is not None and not commit.is_merge) or None
+        if action in ("undo_commit", "edit_message", "edit_date"):
+            commit = self._selected_commit()
+            if commit is None or "HEAD" not in commit.refs:
+                return None  # these rewrite the tip of the current branch only
+            if action == "undo_commit" and (commit.is_merge or not commit.parents):
+                return None  # merge and root commits are refused
+            return True
+        if action == "squash":
+            return self._squashable() or None
         return True
+
+    def _squashable(self) -> bool:
+        """Whether the selected run — the cursor commit up to the newest row —
+        is one squash could take: at least two commits, ending at HEAD, no
+        merges, and no active filter (filtered rows aren't contiguous history)."""
+        index = self._selected_index()
+        if index < 1 or self._filter.active:
+            return False
+        run = [row.commit for row in self._rows[: index + 1]]
+        return "HEAD" in run[0].refs and not any(commit.is_merge for commit in run)
 
     def action_summarize(self) -> None:
         # the details panel already tracks the selected commit (via

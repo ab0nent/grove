@@ -124,10 +124,20 @@ author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side 
 footer; there is no manual refresh key — refresh is automatic, see
 below), `ctrl+shift+l` switches between the dark and light themes and saves the
 choice (off the footer too; it's in the command palette). The footer shows only
-the keys that would currently do something: on the Local Changes file list,
-actions follow the highlighted file and the marks, so e.g. *Add to VCS* /
-*Ignore* / *Delete* appear only when an untracked file is targeted, *Untrack*
-only for a newly added one, and *Rollback* only for tracked changes.
+the keys that would currently do something — everywhere, actions follow the
+selected element: on the Local Changes file list they follow the highlighted
+file and the marks, so e.g. *Add to VCS* / *Ignore* / *Delete* appear only when
+an untracked file is targeted, *Untrack* only for a newly added one, *Rollback*
+only for tracked changes, and *Annotate* never for a file with no blame to
+show (with no changes at all, the diff/annotate/summarize keys disappear
+entirely); on the branch tree *Rename*/*Delete* offer themselves for local
+branches only, *Checkout* only for one that isn't checked out, *Rebase*/*Merge*
+never for tags or the current branch; in the commit graph *Undo*/*Edit
+msg*/*Date* appear only with the HEAD commit selected, *Cherry-pick*/*Revert*
+never on a merge, and *Squash* only when the selected run actually ends at
+HEAD; the Stash keys hide with no stash selected. While you type in a search or
+filter field or the commit message editor, the letter keys are text, so the
+footer drops them too.
 Quitting always asks for confirmation first: `q`, `Escape` (when nothing
 more local consumes it — modals, the commit editor, and the search/filter inputs
 use Escape to dismiss or clear themselves first), and the `✕ quit` control in the
