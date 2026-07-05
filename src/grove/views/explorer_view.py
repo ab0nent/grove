@@ -57,10 +57,11 @@ from typing import Iterable
 
 from rich.segment import Segment
 from rich.style import Style
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -78,6 +79,7 @@ from textual.widgets import (
     TextArea,
     Tree,
 )
+from textual.widgets._tabbed_content import ContentTab
 from textual.widgets.text_area import LanguageDoesNotExist, Selection
 from textual.worker import get_current_worker
 
@@ -402,6 +404,31 @@ class WorkTree(DirectoryTree):
         # keeps the key set computed at focus time (e.g. rename/delete stay
         # hidden after moving off the root, or visible after moving onto it)
         self.screen.refresh_bindings()
+
+
+class _EditorTab(ContentTab):
+    """A subtab whose label's ✕ closes it without activating it first.
+
+    A click on any tab normally posts ``Tab.Clicked`` (activation) *before*
+    the label's link action runs — Textual dispatches every MRO class's
+    ``_on_click``, most-derived first — so a plain ``@click`` ✕ would flash
+    a background tab active and, worse, race the removal: ``Tabs`` crashes
+    activating a tab the close already removed. This handler runs first, and
+    for a click on the ✕ (recognized by the label link's ``@click`` style
+    meta) it swallows the event — ``prevent_default`` stops the dispatch walk
+    before ``Tab`` and ``Widget`` ever see it — and runs the close action
+    itself. Clicks anywhere else on the label fall through untouched.
+
+    ``TabbedContent.add_pane`` hard-codes plain ``ContentTab`` with no
+    factory to override, so ``_add_editor`` swaps the fresh tab's
+    ``__class__`` to this one (same instance layout — no added state)."""
+
+    async def _on_click(self, event: events.Click) -> None:
+        action = event.style.meta.get("@click")
+        if action:
+            event.prevent_default()
+            event.stop()
+            await self.app.run_action(action, default_namespace=self)
 
 
 class _TabControls(Static):
@@ -927,10 +954,16 @@ class ExplorerView(Horizontal):
                           location: tuple[int, int, int] | None = None) -> None:
         try:
             self._counter += 1
+            pane_id = f"edit-{self._counter}"
             editor = EditorPanel(path, text)
-            pane = TabPane(path.name, editor, id=f"edit-{self._counter}")
+            pane = TabPane(self._tab_label(pane_id, path.name, dirty=False),
+                           editor, id=pane_id)
             tabs = self.query_one("#editor-tabs", TabbedContent)
             await tabs.add_pane(pane)
+            # give the label's ✕ its close-without-activating behavior —
+            # see _EditorTab for why this is a class swap
+            tabs.get_tab(pane_id).__class__ = _EditorTab
+            self._refresh_tab_label(editor)  # sets the tab's tooltip too
             self._update_placeholder()
             tabs.active = pane.id
             editor.focus_editor()
@@ -967,6 +1000,18 @@ class ExplorerView(Horizontal):
         pane = editor.query_ancestor(TabPane)
         if pane is not None and pane.id:
             self._remove_panes([pane.id])
+
+    def close_pane(self, pane_id: str) -> None:
+        """Close one subtab by pane id — the ✕ on the subtab's own label,
+        routed here through ``GroveApp.action_close_editor_tab``."""
+        tabs = self.query_one("#editor-tabs", TabbedContent)
+        try:
+            editor = tabs.get_pane(pane_id).query_one(EditorPanel)
+        except (ValueError, NoMatches):
+            return  # already closing (a second click racing the removal)
+        if not editor.flush():
+            return  # the pending save failed; don't drop the buffer on the floor
+        self._remove_panes([pane_id])
 
     def close_all(self) -> None:
         editors = list(self.query(EditorPanel))
@@ -1030,17 +1075,34 @@ class ExplorerView(Horizontal):
         event.stop()
         self._refresh_tab_label(event.editor)
 
+    def _tab_label(self, pane_id: str, name: str, dirty: bool) -> Content:
+        """The subtab's label: file name, dirty dot, and the per-tab ✕ close
+        control. The ✕ is a link action, and it must be app-qualified: an
+        unqualified link action resolves against the widget rendering it —
+        here Textual's internal ContentTab, which takes no custom actions —
+        so it routes through ``GroveApp.action_close_editor_tab`` instead.
+        The name goes in as a template variable, never parsed as markup, so
+        a bracket in a file name can't break the label."""
+        return Content.from_markup(
+            f"$name{' ●' if dirty else ''}"
+            f" [dim][@click=app.close_editor_tab({pane_id!r})]✕[/][/]",
+            name=name,
+        )
+
     def _refresh_tab_label(self, editor: EditorPanel) -> None:
         pane = editor.query_ancestor(TabPane)
         if pane is None or not pane.id:
             return
         tabs = self.query_one("#editor-tabs", TabbedContent)
         try:
-            tabs.get_tab(pane.id).label = editor.path.name + (
-                " ●" if editor.dirty else ""
-            )
+            tab = tabs.get_tab(pane.id)
         except (ValueError, NoMatches):
-            pass  # the subtab closed while the message was in flight
+            return  # the subtab closed while the message was in flight
+        tab.label = self._tab_label(pane.id, editor.path.name, editor.dirty)
+        tab.tooltip = (
+            f"{self._display(editor.path)} — the ✕ closes this tab; a pending "
+            "edit is saved first, so nothing is lost"
+        )
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         # inner subtab activations are this view's business — don't let them

@@ -289,7 +289,9 @@ along it to preview open files) `x` closes the selected subtab, `shift+x`
 closes all, `l` locates the active file — selects it in the project tree,
 expanding folders as needed, like the IDE's Select Opened File — and `Enter`
 steps into the editor; the `⌖ locate` / `✕ close` / `✕✕ close all` controls
-above the strip do the same with the mouse. The editor shows
+above the strip do the same with the mouse, and every subtab also carries
+its own `✕` — click it to close exactly that file, IDE-style, without
+switching away from the tab you are on. The editor shows
 line numbers, syntax-highlights common languages by file extension, and
 preserves the file's newline style; binary, non-UTF-8, and very large files
 are refused with a notification.

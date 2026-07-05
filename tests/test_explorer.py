@@ -178,6 +178,45 @@ async def test_close_all_subtabs(repo):
         assert view.query_one("#editor-placeholder").display
 
 
+async def test_per_tab_close_control_via_real_click(repo):
+    """Each subtab label carries its own ✕. Clicking the ✕ of a background
+    subtab closes exactly that subtab without activating it (see _EditorTab),
+    so the subtab the user was on stays active."""
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        view.open_path(repo / "b.txt")
+        editor_b = await wait_for_editor(view, pilot, repo / "b.txt")
+        tabs = view.query_one("#editor-tabs", TabbedContent)
+        pane_b = tabs.active
+        pane_a = next(p.id for p in view.query("#editor-tabs TabPane")
+                      if p.id != pane_b)
+        # the ✕ is the last cell of "a.txt ✕" — plus 1 for the tab's padding
+        await pilot.click(tabs.get_tab(pane_a), offset=(len("a.txt ") + 1, 0))
+        await pilot.pause(0.3)
+        assert subtab_count(view) == 1
+        assert view._editor_for(repo / "a.txt") is None
+        assert view.active_editor is editor_b  # still on the tab the user was on
+
+
+async def test_close_editor_tab_action_saves_pending_edit(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "a.txt")
+        await wait_for_editor(view, pilot, repo / "a.txt")
+        await pilot.press("A")  # pending edit must be saved by the ✕ close
+        tabs = view.query_one("#editor-tabs", TabbedContent)
+        app.action_close_editor_tab(tabs.active)
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 0
+        assert (repo / "a.txt").read_text() == "Aone\nmore\n"  # flushed, not lost
+        app.action_close_editor_tab("edit-999")  # unknown pane id is a no-op
+        await pilot.pause(0.1)
+
+
 async def test_dirty_marker_appears_in_subtab_label(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
@@ -186,13 +225,13 @@ async def test_dirty_marker_appears_in_subtab_label(repo):
         editor = await wait_for_editor(view, pilot, repo / "a.txt")
         tabs = view.query_one("#editor-tabs", TabbedContent)
         pane_id = tabs.active
-        assert str(tabs.get_tab(pane_id).label) == "a.txt"
+        assert str(tabs.get_tab(pane_id).label) == "a.txt ✕"
         await pilot.press("X")
         await pilot.pause(0.1)
-        assert str(tabs.get_tab(pane_id).label) == "a.txt ●"
+        assert str(tabs.get_tab(pane_id).label) == "a.txt ● ✕"
         editor.flush()
         await pilot.pause(0.1)
-        assert str(tabs.get_tab(pane_id).label) == "a.txt"
+        assert str(tabs.get_tab(pane_id).label) == "a.txt ✕"
 
 
 async def test_edits_autosave_after_typing_stops(repo, monkeypatch):
@@ -329,7 +368,7 @@ async def test_rename_follows_the_open_file(repo):
         assert editor.path == repo / "renamed.txt"
         assert str(editor.border_title) == "renamed.txt"
         tabs = view.query_one("#editor-tabs", TabbedContent)
-        assert str(tabs.get_tab(tabs.active).label) == "renamed.txt"
+        assert str(tabs.get_tab(tabs.active).label) == "renamed.txt ✕"
 
 
 async def test_rename_directory_retargets_open_file(repo):

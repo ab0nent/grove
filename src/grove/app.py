@@ -534,6 +534,12 @@ class GroveApp(App):
         # (The TabActivated handler focuses again later, which is a harmless no-op.)
         self._focus_pane(tabs.get_pane(pane_id))
 
+    def action_close_editor_tab(self, pane_id: str) -> None:
+        """Close one Explorer editor subtab — the ✕ on the subtab's label.
+        The label's link action lands here (app-qualified) because Textual's
+        internal tab widget renders the label and takes no custom actions."""
+        self.query_one(ExplorerView).close_pane(pane_id)
+
     def open_in_explorer(self, path: Path) -> None:
         """Switch to the Explorer tab with the given work-tree file open in an
         editor subtab — the `o` key on the Local Changes file list and the Log
