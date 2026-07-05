@@ -26,6 +26,7 @@ STATUS_STYLES = {
     "M": theme.BLUE,
     "D": "dim strike",
     "R": theme.CYAN,
+    "T": theme.PURPLE,
     "?": theme.YELLOW,
     "U": theme.RED,
 }
@@ -36,6 +37,7 @@ LEGEND_STATUSES = [
     ("A", "added"),
     ("D", "deleted"),
     ("R", "renamed"),
+    ("T", "typechange"),
     ("?", "untracked"),
     ("U", "conflict"),
 ]

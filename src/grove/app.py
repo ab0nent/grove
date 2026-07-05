@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 from textual import work
@@ -650,8 +652,26 @@ class GroveApp(App):
         self.screen.refresh_bindings()
 
 
+def _version() -> str:
+    try:
+        return metadata.version("grove")
+    except metadata.PackageNotFoundError:  # e.g. a PyInstaller binary without metadata
+        return "unknown"
+
+
 def main() -> None:
-    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path.cwd()
+    parser = argparse.ArgumentParser(
+        prog="grove",
+        description="A JetBrains-style Git tool window for the terminal.",
+    )
+    parser.add_argument(
+        "path",
+        nargs="?",
+        help="repository to open — any path inside it works (defaults to the current directory)",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
+    args = parser.parse_args()
+    path = Path(args.path).resolve() if args.path else Path.cwd()
     try:
         check = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "--show-toplevel"],

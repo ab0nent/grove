@@ -39,6 +39,15 @@ def test_parse_blame_lines_and_uncommitted_marker():
     assert blame[2].is_uncommitted
 
 
+def test_parse_blame_sha256_headers():
+    # a repo with objectFormat=sha256 emits 64-hex shas in the porcelain headers
+    porcelain = PORCELAIN.replace(SHA_A, "b" * 64).replace(UNCOMMITTED, "0" * 64)
+    blame = parse_blame(porcelain)
+    assert blame[1].sha == "b" * 64
+    assert not blame[1].is_uncommitted
+    assert blame[2].is_uncommitted
+
+
 async def test_service_blame_worktree_and_rev(repo):
     service = GitService(repo)
     (repo / "a.txt").write_text("one\nmore\nnew line\n")

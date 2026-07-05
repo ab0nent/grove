@@ -264,6 +264,19 @@ def test_main_exits_cleanly_without_git(monkeypatch, tmp_path, capsys):
     assert "git executable not found" in capsys.readouterr().err
 
 
+def test_main_version_flag_exits_cleanly(monkeypatch, capsys):
+    from grove.app import main
+
+    monkeypatch.setattr("sys.argv", ["grove", "--version"])
+    try:
+        main()
+    except SystemExit as exc:
+        assert not exc.code  # argparse exits 0 for --version
+    else:
+        raise AssertionError("main() should exit after --version")
+    assert capsys.readouterr().out.startswith("grove ")
+
+
 def test_main_exits_cleanly_outside_repo(monkeypatch, tmp_path, capsys):
     from grove.app import main
 

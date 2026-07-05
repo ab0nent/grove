@@ -1,5 +1,7 @@
 """Integration tests against a real temporary git repository (fixture in conftest.py)."""
 
+import asyncio
+
 import pytest
 
 from grove.git.service import GitError, GitService, ReadOnlyViolation
@@ -218,6 +220,26 @@ async def test_commit_changes_refuses_empty_message(repo):
     with pytest.raises(GitError, match="empty message"):
         await GitService(repo).commit_changes(["a.txt"], "   ")
     assert (repo / "a.txt").read_text() == "edited\n"
+
+
+async def test_commit_changes_unstages_untracked_on_cancellation(repo):
+    # the commit worker is exclusive, so a superseding action can cancel it
+    # between the add of untracked paths and the commit — the files must not
+    # stay staged (Grove has no staging UI that could reveal or undo that)
+    service = GitService(repo)
+    (repo / "new.txt").write_text("brand new\n")
+    real_exec = service._exec
+
+    async def cancel_the_commit(*args, **kwargs):
+        if args[0] == "commit":
+            raise asyncio.CancelledError
+        return await real_exec(*args, **kwargs)
+
+    service._exec = cancel_the_commit
+    with pytest.raises(asyncio.CancelledError):
+        await service.commit_changes(["new.txt"], "never lands")
+    service._exec = real_exec
+    assert [(c.status, c.path) for c in await service.status()] == [("?", "new.txt")]
 
 
 async def test_commit_changes_refuses_paths_without_changes(repo):

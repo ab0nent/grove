@@ -303,6 +303,16 @@ async def _changes_panel(app, pilot, rows):
     return panel
 
 
+def test_every_status_has_a_color_and_a_legend_entry():
+    # every status the file actions accept (T included) must render colored
+    # and be explained in the legend — an uncolored status looks untracked-ish
+    from grove.widgets.changes_list import LEGEND_STATUSES, STATUS_STYLES
+
+    actionable = {"A", "M", "D", "R", "T", "?", "U"}
+    assert actionable <= set(STATUS_STYLES)
+    assert {s for s, _ in LEGEND_STATUSES} == set(STATUS_STYLES)
+
+
 async def test_tracked_changes_marked_by_default_untracked_not(repo):
     from textual.widgets import Static
 

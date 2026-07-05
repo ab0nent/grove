@@ -7,7 +7,8 @@ from datetime import datetime
 
 from grove.git.models import BlameLine
 
-_HEADER = re.compile(r"^[0-9a-f]{40} \d+ (\d+)")
+# 40 hex chars in a SHA-1 repo, 64 in a SHA-256 (objectFormat=sha256) one
+_HEADER = re.compile(r"^[0-9a-f]{40,64} \d+ (\d+)")
 
 
 def parse_blame(output: str) -> dict[int, BlameLine]:

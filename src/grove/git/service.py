@@ -458,8 +458,8 @@ class GitService:
         Uses ``git commit --only`` with an explicit pathspec, so exactly the
         named files are committed regardless of index state — Grove still has
         no general staging area. Untracked (``?``) paths are ``git add``-ed
-        first (and best-effort unstaged again if the commit then fails, so no
-        staged state lingers). Every path must have a committable change in the
+        first (and best-effort unstaged again if the commit then fails or the
+        call is cancelled, so no staged state lingers). Every path must have a committable change in the
         current status; conflicted (``U``) paths are refused — resolve and
         commit a merge outside Grove. The message must be non-empty (git would
         otherwise try to open an editor, which a TUI can't host). Committing
@@ -479,21 +479,25 @@ class GitService:
                 "refusing to commit paths without committable changes: " + ", ".join(blocked),
             )
         untracked = [p for p in paths if changes[p].status == "?"]
-        if untracked:
-            await self._exec("add", "--", *untracked)
         pathspec: list[str] = []
         for path in paths:
             old = changes[path].old_path
             if old:
                 pathspec.append(old)  # a rename commits both ends
             pathspec.append(path)
+        committed = False
         try:
-            await self._exec("commit", "--only", "--message", message, "--", *pathspec)
-        except GitError:
             if untracked:
+                await self._exec("add", "--", *untracked)
+            await self._exec("commit", "--only", "--message", message, "--", *pathspec)
+            committed = True
+        finally:
+            # unstage on any exit without a commit — a GitError, but also the
+            # worker being cancelled between the add and the commit; Grove has
+            # no staging UI, so leaked staged state would be invisible
+            if untracked and not committed:
                 with contextlib.suppress(GitError):
                     await self._exec("restore", "--staged", "--", *untracked)
-            raise
 
     async def stash_drop(self, entry: StashEntry) -> None:
         """Delete a stash entry — a sanctioned mutation (see module docstring).

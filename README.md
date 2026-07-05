@@ -75,6 +75,7 @@ Then run Grove (uv installs the dependencies on first run):
 
 ```sh
 uv run grove [path-to-repo]   # defaults to the current directory
+uv run grove --version        # print the version (--help lists the options)
 ```
 
 ### Recommended font
@@ -211,7 +212,7 @@ Commit: whenever there are changes, a commit section appears below the file list
 a message editor with Commit and Commit and Push buttons (and a Generate button
 that drafts the message with AI when AI is enabled; `ctrl+g` does the same). A
 legend between the file list and the editor explains the status colors (modified /
-added / deleted / renamed / untracked / conflict) and the `●` mark (marked files go
+added / deleted / renamed / typechange / untracked / conflict) and the `●` mark (marked files go
 into the commit or stash; unmarked files are skipped). `c` jumps into the editor, `ctrl+s`
 commits, `escape` returns to the file list. The commit takes exactly the marked
 files — since tracked changes are marked by default, that is "everything except
