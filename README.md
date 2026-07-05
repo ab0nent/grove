@@ -125,8 +125,8 @@ Quitting always asks for confirmation first: `q`, `Escape` (when nothing
 more local consumes it — modals, the commit editor, and the search/filter inputs
 use Escape to dismiss or clear themselves first), and the `✕ quit` control in the
 top-right corner all open the same stay-or-exit prompt (`Enter` exits, `Esc` stays).
-Selecting a branch filters the log; selecting a commit shows
-its changed files and metadata; double-click (or `d`) on a file in any files pane
+Resting the cursor on a branch (or clicking it) filters the log to that ref;
+selecting a commit shows its changed files and metadata; double-click (or `d`) on a file in any files pane
 (Commit Details, Stash, History, Compare) opens the matching diff in a modal — close
 it with `Esc`, `q`, or the `✕ close` control. In Local Changes, selecting a file shows its diff vs HEAD.
 On the Local Changes file list and the Commit Details file tree, `o` opens the
@@ -144,19 +144,21 @@ commits that introduced or removed a string. The filter applies as you type
 (debounced); Enter applies it immediately and moves focus to the results, Escape
 clears it.
 
-Branch management in the tree: `o` on a local branch checks it out (`git switch` —
-fails safely if uncommitted changes conflict; remote branches and tags are not
-checkout-able); `n` creates a branch from the selected ref (or from HEAD when the
-HEAD row is selected) and checks it out, prompting for a name; `m` renames a local
-branch (the prompt is prefilled with the old name); `d` deletes a local branch after
-a confirmation prompt (`git branch -d` — when the branch is not fully merged, a
-second confirmation offers force-delete; the checked-out branch is refused); `r`
-rebases the current branch onto the selected local or remote branch after a
-confirmation prompt (refused if any commit that would be rewritten is already on a
-remote; a conflicting rebase is aborted outright rather than leaving the repo
-mid-rebase); `g` merges the selected local or remote branch into the current branch
-after a confirmation prompt (`git merge --no-edit` — fast-forwards when possible; a
-conflicting merge is aborted outright rather than leaving the repo mid-merge);
+Branch management in the tree: `Enter` (or a double click) on a local branch checks
+it out (`git switch` — fails safely if uncommitted changes conflict; remote branches
+and tags are not checkout-able; moving the cursor only previews a ref's history,
+never checks anything out); `n` creates a branch from the selected ref (or from HEAD
+when the HEAD row is selected) and checks it out, prompting for a name; `m` renames
+a local branch (the prompt is prefilled with the old name); `x` deletes a local
+branch after a confirmation prompt (`git branch -d` — when the branch is not fully
+merged, a second confirmation offers force-delete; the checked-out branch is
+refused); `r` rebases the current branch onto the selected local or remote branch
+after a confirmation prompt (refused if any commit that would be rewritten is
+already on a remote; a conflicting rebase is aborted outright rather than leaving
+the repo mid-rebase); `shift+m` merges the selected local or remote branch into the
+current branch after a confirmation prompt (`git merge --no-edit` — fast-forwards
+when possible; a conflicting merge is aborted outright rather than leaving the repo
+mid-merge);
 `u` pulls the current branch from its upstream after a confirmation prompt
 (`git pull --no-rebase` — fetch plus merge, whatever `pull.rebase` says, so a
 conflicting pull is aborted outright like a merge); `p` pushes the current branch to
@@ -228,7 +230,7 @@ message prefilled with the combined messages (the working tree and index are
 untouched; the squash keeps HEAD's author). Commits that are already on a remote
 branch are refused.
 
-Press `c` on a branch or tag in the tree to compare it with HEAD: a modal shows the
+Press `d` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane
 follows the highlighted commit; press `f` to switch it to all files that differ
 across the whole range (merge-base `A...B` semantics, like a PR view). Enter on a
@@ -426,11 +428,11 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
 - Post-M3: per-file diff from Commit Details, auto-refresh, file history (`git log
   --follow`), syntax highlighting + intraline word-diff in diffs,
   unified/side-by-side toggle, blame annotations toggle, pickaxe search (`code:`),
-  branch compare (`c`), read-only Stash tab, ahead/behind (`↑`/`↓`) badges on local
+  branch compare (`d`), read-only Stash tab, ahead/behind (`↑`/`↓`) badges on local
   branches vs their upstream, current-branch surfacing, re-truncation on resize,
   capped graph width for very wide histories
 
-- Post-M3 (continued): branch checkout (`o`), stash/unstash (`space`+`s` to stash
+- Post-M3 (continued): branch checkout (`Enter`), stash/unstash (`space`+`s` to stash
   selected files, `u`/`p` to apply/pop, per-file restore from a stash, `x` to
   delete a stash with confirmation), per-file local-changes housekeeping (`t` add
   to VCS, `u` untrack, `x` delete untracked, `z` rollback), committing (an embedded
@@ -439,9 +441,9 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   history editing in the Log tab (`p` cherry-pick, `r` revert, `z` undo commit,
   `e` edit message, `t` change date, `s` squash — rewrites confined to unpushed
   commits at the tip of the current branch), branch management in the tree (`n` new
-  branch from the selected ref, `m` rename, `d` delete with confirmation, `r` rebase
-  the current branch onto the selected one, `g` merge the selected branch into the
-  current one), remote sync of the current branch (`u` pull, `p` push, `f`
+  branch from the selected ref, `m` rename, `x` delete with confirmation, `r` rebase
+  the current branch onto the selected one, `shift+m` merge the selected branch into
+  the current one), remote sync of the current branch (`u` pull, `p` push, `f`
   fetch–prune — plain push/pull/fetch only, with confirmation; publishing a branch
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
   subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file

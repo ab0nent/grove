@@ -11,11 +11,16 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.timer import Timer
 from textual.widgets import Input, Tree
 
 from grove.git.models import Ref
 from grove.git.service import GitError, GitService
 from grove.ui import theme
+
+# seconds the cursor must rest on a ref before the graph previews its history —
+# shorter than the typing debounces (0.4): arrow-key repeat is faster than typing
+PREVIEW_DEBOUNCE = 0.3
 
 
 def group_by_prefix(refs: list[Ref]) -> dict:
@@ -33,21 +38,45 @@ def group_by_prefix(refs: list[Ref]) -> dict:
     return root
 
 
+class BranchTree(Tree):
+    """The refs tree, remembering how the next selection event was produced —
+    the WorkTree pattern (explorer_view.py): Tree's messages don't say keyboard
+    or mouse, and each click of a double click produces its own NodeSelected."""
+
+    # 0 keyboard, 1 single click, 2+ double click
+    _click_chain = 0
+
+    def _on_click(self, event) -> None:
+        # runs alongside Tree's own _on_click (every MRO handler is dispatched),
+        # which does the actual selecting — this only remembers the chain
+        self._click_chain = event.chain
+
+    def consume_click(self) -> int:
+        chain, self._click_chain = self._click_chain, 0
+        return chain
+
+
 class BranchTreePanel(Vertical):
+    # enter is priority=True for the input-modal reason: Tree's own hidden
+    # enter binding (select_cursor) would otherwise win the key and its footer
+    # slot. Priority resolves App-down, so it would also fire from the filter
+    # Input — check_action gates it to the tree.
     BINDINGS = [
-        Binding("c", "compare", "Compare with HEAD",
+        Binding("enter", "checkout", "Checkout", priority=True,
+                tooltip="Check out the highlighted local branch (git switch) — "
+                "double click does the same; just moving the cursor previews "
+                "a ref's history without checking anything out"),
+        Binding("d", "compare", "Compare with HEAD",
                 tooltip="Compare the selected ref with the current branch"),
-        Binding("o", "checkout", "Checkout",
-                tooltip="Check out the selected local branch (git switch)"),
         Binding("n", "new_branch", "New branch",
                 tooltip="Create a branch from the selected ref (or HEAD) and check it out"),
         Binding("m", "rename_branch", "Rename",
                 tooltip="Rename the selected local branch"),
-        Binding("d", "delete_branch", "Delete",
+        Binding("x", "delete_branch", "Delete",
                 tooltip="Delete the selected local branch (asks to confirm)"),
         Binding("r", "rebase", "Rebase onto",
                 tooltip="Rebase the current branch's unpushed commits onto the selected branch"),
-        Binding("g", "merge", "Merge",
+        Binding("M", "merge", "Merge", key_display="shift+m",
                 tooltip="Merge the selected branch into the current branch"),
         Binding("u", "update", "Pull",
                 tooltip="Pull the current branch from its upstream (always a merge, never a rebase)"),
@@ -66,15 +95,28 @@ class BranchTreePanel(Vertical):
         super().__init__()
         self.git = git
         self._refs: list[Ref] = []
+        self._preview_ref: str | None = None
+        self._preview_timer: Timer | None = None
 
     def compose(self) -> ComposeResult:
         yield Input(
             placeholder="Filter branches…", id="branch-filter",
             tooltip="Filter branches and tags by name — esc clears",
         )
-        tree: Tree = Tree("Refs", id="branch-tree")
+        tree: Tree = BranchTree("Refs", id="branch-tree")
         tree.show_root = False
         yield tree
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "checkout":
+            # the priority enter binding fires even from the filter Input —
+            # gate it to the tree so enter there stays the Input's own
+            # (screen.focused, not has_focus — see on_tree_node_highlighted)
+            try:
+                return (self.screen.focused is self.query_one(Tree)) or None
+            except NoMatches:
+                return None
+        return True
 
     def on_mount(self) -> None:
         self.border_title = "Branches"
@@ -197,12 +239,42 @@ class BranchTreePanel(Vertical):
     def on_input_changed(self, event: Input.Changed) -> None:
         self._rebuild(event.value)
 
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        # the graph follows the cursor: resting on a ref previews its history
+        # (debounced — a log reload per arrow step would thrash), which frees
+        # enter to mean checkout. Focus-gated so a rebuild resetting the
+        # cursor never retargets the graph behind the user's back —
+        # screen.focused, not has_focus: the latter is set by the queued
+        # Focus event and still reads False for a highlight posted right
+        # after focus() (Screen.set_focus assigns focused synchronously).
+        data = event.node.data
+        if not data or data == self._preview_ref:
+            return
+        if self.screen.focused is not self.query_one(Tree):
+            return
+        if self._preview_timer is not None:
+            self._preview_timer.stop()
+        self._preview_ref = data
+        self._preview_timer = self.set_timer(PREVIEW_DEBOUNCE, self._post_preview)
+
+    def _post_preview(self) -> None:
+        if self._preview_ref:
+            self.post_message(self.BranchSelected(self._preview_ref))
+
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
-        if event.node.data:
-            self.post_message(self.BranchSelected(event.node.data))
+        # a single click only moves the cursor (the preview follows it); a
+        # double click checks out, like enter
+        if self.query_one(BranchTree).consume_click() >= 2:
+            self.action_checkout()
 
     def action_checkout(self) -> None:
-        node = self.query_one(Tree).cursor_node
+        tree = self.query_one(Tree)
+        node = tree.cursor_node
+        if node is not None and node.allow_expand:
+            # the priority enter binding claims the key from Tree's own
+            # select_cursor, so sections and folders must still toggle here
+            node.toggle()
+            return
         name = node.data if node is not None else None
         ref = next((r for r in self._refs if r.name == name), None) if name != "HEAD" else None
         if ref is None:

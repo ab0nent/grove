@@ -68,7 +68,7 @@ async def open_compare(app, pilot, branch="topic"):
     tree.focus()
     tree.move_cursor(find_node(tree, branch))
     await pilot.pause()
-    await pilot.press("c")
+    await pilot.press("d")
     await pilot.pause(0.5)
     assert isinstance(app.screen, CompareScreen)
     commits = app.screen.query_one("#compare-commits", DataTable)
@@ -143,11 +143,12 @@ async def test_compare_f_toggles_whole_range_scope(repo):
 
 async def test_compare_works_right_after_selecting_a_branch(repo):
     """Regression: selecting a branch reloaded the log and stole focus into the
-    commit table, so a following 'c' never reached the branch tree."""
+    commit table, so a following 'd' never reached the branch tree."""
     diverge(repo)
     app = GroveApp(repo)
     async with app.run_test(size=(170, 48)) as pilot:
-        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        graph = app.query_one(CommitGraphPanel)
+        table = graph.query_one(DataTable)
         for _ in range(60):
             if table.row_count:
                 break
@@ -155,12 +156,15 @@ async def test_compare_works_right_after_selecting_a_branch(repo):
 
         tree = app.query_one("#branch-tree", Tree)
         tree.focus()
+        # resting the cursor on the branch previews its history (debounced)
         tree.move_cursor(find_node(tree, "topic"))
-        await pilot.pause()
-        await pilot.press("enter")  # select the branch: log reloads to Log: topic
-        await pilot.pause(0.4)
+        for _ in range(60):
+            if graph.border_title == "Log: topic":
+                break
+            await pilot.pause(0.05)
+        assert graph.border_title == "Log: topic"
         assert tree.has_focus  # focus must stay in the tree
-        await pilot.press("c")
+        await pilot.press("d")
         await pilot.pause(0.5)
         assert isinstance(app.screen, CompareScreen)
 
@@ -174,6 +178,6 @@ async def test_compare_on_head_is_rejected(repo):
         tree.focus()
         tree.move_cursor(node)
         await pilot.pause()
-        await pilot.press("c")
+        await pilot.press("d")
         await pilot.pause(0.3)
         assert not isinstance(app.screen, CompareScreen)

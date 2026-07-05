@@ -112,6 +112,44 @@ async def test_checkout_switches_branch(repo):
         assert current_branch(repo) == "feature/x"
 
 
+async def test_enter_on_local_branch_checks_out(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        panel = app.query_one(BranchTreePanel)
+        tree = panel.query_one(Tree)
+        node = find_node(tree.root, "feature/x")
+        assert node is not None
+        await reveal(pilot, tree, node)
+        tree.focus()
+        await pilot.pause()
+        await pilot.press("enter")
+        for _ in range(50):
+            if current_branch(repo) == "feature/x":
+                break
+            await pilot.pause(0.05)
+        assert current_branch(repo) == "feature/x"
+
+
+async def test_enter_on_section_toggles_instead_of_checking_out(repo):
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        table = app.query_one(CommitGraphPanel).query_one(DataTable)
+        await wait_for_rows(pilot, table)
+        panel = app.query_one(BranchTreePanel)
+        tree = panel.query_one(Tree)
+        section = next(c for c in tree.root.children if str(c.label).startswith("LOCAL"))
+        assert section.is_expanded
+        tree.move_cursor(section)
+        tree.focus()
+        await pilot.pause()
+        await pilot.press("enter")  # the priority binding must still toggle sections
+        await pilot.pause(0.2)
+        assert not section.is_expanded
+        assert current_branch(repo) == "main"
+
+
 async def test_checkout_rejects_remote_and_head_nodes(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:

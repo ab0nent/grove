@@ -816,7 +816,9 @@ class ExplorerView(Horizontal):
         Binding("x", "close_tab", "Close tab",
                 tooltip="Close the selected editor tab, saving any pending "
                 "edit first"),
-        Binding("shift+x", "close_all_tabs", "Close all",
+        # bound as the capital letter: Textual delivers shift+letter as "X",
+        # so a "shift+x" binding would never fire (see gotchas in CLAUDE.md)
+        Binding("X", "close_all_tabs", "Close all", key_display="shift+x",
                 tooltip="Close all editor tabs, saving any pending edits first"),
         Binding("l", "locate_file", "Locate",
                 tooltip="Select the active editor's file in the project tree, "

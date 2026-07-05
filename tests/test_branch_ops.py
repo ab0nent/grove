@@ -304,7 +304,7 @@ async def test_delete_branch_confirm_flow(repo):
         assert await _wait_for(pilot, lambda: find_node(tree.root, "throwaway") is not None)
         await reveal(pilot, tree, find_node(tree.root, "throwaway"))
         tree.focus()
-        await pilot.press("d")
+        await pilot.press("x")
         assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
         await pilot.press("enter")
 
@@ -384,7 +384,7 @@ async def test_merge_confirm_flow(repo):
         assert await _wait_for(pilot, lambda: find_node(tree.root, "topic") is not None)
         await reveal(pilot, tree, find_node(tree.root, "topic"))
         tree.focus()
-        await pilot.press("g")
+        await pilot.press("M")  # shift+m
         assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
         await pilot.press("enter")
 

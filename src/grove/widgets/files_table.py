@@ -15,9 +15,9 @@ from textual.widgets import DataTable
 
 class FilesTable(DataTable):
     BINDINGS = [
-        Binding("d", "select_cursor", "Open diff",
+        Binding("d", "select_cursor", "Diff",
                 tooltip="Open the selected file's diff in a modal"),
-        Binding("enter", "select_cursor", "Open diff", show=False),
+        Binding("enter", "select_cursor", "Diff", show=False),
     ]
 
     async def _on_click(self, event: events.Click) -> None:
