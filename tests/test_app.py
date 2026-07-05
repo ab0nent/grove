@@ -207,6 +207,7 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
             "grove-zinc-light",
             "Dracula",
             "Super Dark",
+            "Material",
         }
         assert app.theme == "grove-zinc-dark"
         await pilot.press("ctrl+shift+l")
@@ -221,6 +222,10 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
         await pilot.pause(0.1)
         assert app.theme == "Super Dark"
         assert GroveConfig.load().theme == "Super Dark"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+        assert app.theme == "Material"
+        assert GroveConfig.load().theme == "Material"
         await pilot.press("ctrl+shift+l")
         await pilot.pause(0.1)
         assert app.theme == "grove-zinc-dark"
