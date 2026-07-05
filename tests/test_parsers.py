@@ -64,7 +64,9 @@ def test_parse_refs_kinds_and_head():
         [
             "refs/heads/develop\tdevelop\t" + "a" * 40 + "\t*",
             "refs/heads/bugfix/COSP-1\tbugfix/COSP-1\t" + "b" * 40 + "\t",
-            "refs/remotes/origin/HEAD\torigin/HEAD\t" + "c" * 40 + "\t",
+            # git shortens the symbolic origin/HEAD to just "origin"; only the
+            # %(symref) column (pointing at its target) identifies it
+            "refs/remotes/origin/HEAD\torigin\t" + "c" * 40 + "\t\t\t\trefs/remotes/origin/develop",
             "refs/remotes/origin/develop\torigin/develop\t" + "c" * 40 + "\t",
             "refs/tags/v1.0\tv1.0\t" + "d" * 40 + "\t",
         ]

@@ -8,7 +8,7 @@ from grove.git.models import Ref
 
 REFS_FORMAT = (
     "%(refname)%09%(refname:short)%09%(objectname)%09%(HEAD)"
-    "%09%(upstream:track)%09%(upstream:short)"
+    "%09%(upstream:track)%09%(upstream:short)%09%(symref)"
 )
 
 _KINDS = {
@@ -26,12 +26,14 @@ def parse_refs(output: str) -> list[Ref]:
     for line in output.splitlines():
         if not line.strip():
             continue
-        refname, short, sha, head, track, upstream = (line.split("\t") + [""] * 6)[:6]
+        refname, short, sha, head, track, upstream, symref = (line.split("\t") + [""] * 7)[:7]
         kind = next((k for prefix, k in _KINDS.items() if refname.startswith(prefix)), None)
         if kind is None:
             continue
-        if kind == "remote" and short.endswith("/HEAD"):
-            continue  # symbolic origin/HEAD is noise in a branch tree
+        if symref:
+            # symbolic origin/HEAD is noise in a branch tree — matched via
+            # %(symref), because its %(refname:short) is just "origin"
+            continue
         ahead_match = _AHEAD.search(track)
         behind_match = _BEHIND.search(track)
         refs.append(
