@@ -2,6 +2,8 @@
 dropdown tracks the server's pulled models, Save applies the form, the docs links
 open a browser, and the AI affordances stay inert while AI is unavailable."""
 
+from dataclasses import replace
+
 from textual.widgets import Button, Checkbox, Input, Select
 
 from grove.ai.service import AIHealth, AIService
@@ -107,6 +109,22 @@ async def test_apply_preserves_non_ai_settings(repo, monkeypatch, tmp_path):
         await pilot.pause()
         # the AI form only owns the AI fields — applying it must not reset others
         assert GroveConfig.load().nerd_font_icons is True
+
+
+async def test_apply_ai_config_preserves_selected_theme(repo, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.press("ctrl+shift+l")
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause()
+        assert app.theme == "Dracula"
+
+        stale_config = replace(app.config, theme="grove-zinc-dark", ollama_url="http://127.0.0.1")
+        app.apply_ai_config(stale_config)
+        await pilot.pause()
+
+        assert GroveConfig.load().theme == "Dracula"
 
 
 async def test_docs_links_open_browser(repo, monkeypatch, tmp_path):

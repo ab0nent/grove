@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from dataclasses import replace
 from importlib import metadata
 from pathlib import Path
 
@@ -545,10 +546,18 @@ class GroveApp(App):
         current = GROVE_THEME_NAMES.index(self._valid_theme(self.theme))
         next_theme = GROVE_THEME_NAMES[(current + 1) % len(GROVE_THEME_NAMES)]
         self.theme = next_theme
-        self.config.theme = next_theme
-        self.config.save()
         label = GROVE_THEME_LABELS[next_theme]
         self.notify(f"{label} theme", timeout=2)
+
+    def _watch_theme(self, theme_name: str) -> None:
+        super()._watch_theme(theme_name)
+        if (
+            hasattr(self, "config")
+            and theme_name in GROVE_THEME_NAMES
+            and self.config.theme != theme_name
+        ):
+            self.config.theme = theme_name
+            self.config.save()
 
     def action_show_tab(self, pane_id: str) -> None:
         tabs = self.query_one(TabbedContent)
@@ -617,6 +626,7 @@ class GroveApp(App):
     def apply_ai_config(self, config: GroveConfig) -> None:
         """Persist a new AI config, rebuild the service, and re-run the health check.
         Called by the AI tab when the user toggles the checkbox or edits a field."""
+        config = replace(config, theme=self._valid_theme(self.theme))
         self.config = config
         config.save()
         self.ai = AIService(config)

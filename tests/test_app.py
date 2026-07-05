@@ -226,6 +226,15 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
         assert app.theme == "grove-zinc-dark"
 
 
+async def test_theme_assignment_persists_choice(repo, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        app.theme = "Super Dark"
+        await pilot.pause()
+        assert GroveConfig.load().theme == "Super Dark"
+
+
 async def test_theme_toggle_rerenders_local_changes_diff(repo, monkeypatch, tmp_path):
     from textual.widgets import RichLog
 
