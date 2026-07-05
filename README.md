@@ -1,8 +1,13 @@
 # Grove
 
-A JetBrains-style Git tool window for the terminal, built with [Textual](https://textual.textualize.io/).
+A JetBrains-style Git tool window for the terminal, built with
+[Textual](https://textual.textualize.io/): a three-pane Log view, Local Changes
+with committing and stashing, branch management and remote sync, history
+editing, real shell sessions, a file explorer with an auto-saving editor, and
+optional local-AI assist — in dark and light themes.
 
-**Grove is read-only, with sanctioned exceptions in six areas: branch management
+**Every git write Grove makes is one of a fixed, guarded set of operations in
+six areas: branch management
 (checkout / create / delete / rename / rebase the current branch onto another /
 merge a branch into the current one), the
 stash, per-file housekeeping of local changes (add to VCS / untrack / add to
@@ -10,8 +15,8 @@ stash, per-file housekeeping of local changes (add to VCS / untrack / add to
 editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
 squash), and remote sync of the current branch with its upstream (pull / push /
-fetch–prune).**
-It never
+fetch–prune). Everything outside those areas is strictly read-only:**
+Grove never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
@@ -445,7 +450,8 @@ Layout: `src/grove/git/` is the pure git layer (async CLI wrapper + parsers + la
 algorithm, no Textual imports); `src/grove/ai/` is the pure AI layer (async Ollama HTTP
 client, also no Textual imports); `src/grove/term/` is the pure terminal layer (pty shell
 sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual imports);
-`src/grove/config.py` persists user settings; and
+`src/grove/config.py` persists user settings; `src/grove/ui/` holds the dark
+and light theme definitions and shared color constants; and
 `src/grove/widgets/` and `src/grove/views/` are the UI.
 
 ## Roadmap
@@ -478,14 +484,18 @@ sessions emulated with [pyte](https://github.com/selectel/pyte), also no Textual
   with no upstream takes a second confirmation), Terminal tab (shell sessions in
   subtabs — new/rename/close, pty + pyte emulation), Explorer tab (work-tree file
   tree + auto-saving editor subtabs with syntax highlighting; new/rename/delete
-  files and folders)
+  files and folders; blame gutter, markdown preview, tree filter / Find in Files /
+  in-file find), AI assist via a local Ollama model (commit-message drafting,
+  commit / working-tree / stash summaries, branch-name suggestions — opt-in,
+  configured on its own tab), dark and light themes (`ctrl+shift+l`, persisted)
 
-Apart from branch management (checkout / create / delete / rename / rebase the
+Grove's git write surface is deliberately frozen at those six areas — branch
+management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
 housekeeping, committing, history editing on the current branch, and remote sync of
 the current branch with its upstream (plain pull, push, and fetch–prune — no
-force-push, tag or refspec pushes, or remote management), Grove stays a read-only viewer
-by design — no general staging (index manipulation) or other
+force-push, tag or refspec pushes, or remote management). Everything outside them
+stays read-only by design — no general staging (index manipulation) or other
 mutating actions will be added. (The Terminal and Explorer tabs are outside this
 guarantee entirely: the shell is your own, Grove never types into it, and the
 editor only writes back exactly what you typed — neither goes through Grove's
