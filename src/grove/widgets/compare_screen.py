@@ -19,6 +19,7 @@ from textual.widgets import DataTable, RichLog, Static
 from grove.git.diff import parse_diff
 from grove.git.models import Commit, FileChange
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 from grove.widgets.commit_details import STATUS_STYLES
 from grove.widgets.diff_render import HUNK_NAV_BINDINGS, DiffRenderer, HunkNavigation
 from grove.widgets.diff_screen import CommitDiffScreen
@@ -34,9 +35,16 @@ def modal_close() -> Static:
     return close
 
 
-def render_file(change: FileChange) -> Text:
+def render_file(change: FileChange, current_theme=None) -> Text:
     path = PurePosixPath(change.path)
-    text = Text(path.name, style=STATUS_STYLES.get(change.status, ""))
+    text = Text(
+        path.name,
+        style=theme.status_style(
+            current_theme,
+            change.status,
+            STATUS_STYLES.get(change.status, ""),
+        ) if current_theme else STATUS_STYLES.get(change.status, ""),
+    )
     parent = str(path.parent)
     if parent != ".":
         text.append(f"  {parent}", style="dim")
@@ -176,7 +184,7 @@ class CompareScreen(ModalScreen[None]):
         table = self.query_one("#compare-files", DataTable)
         table.clear()
         for change in files:
-            table.add_row(render_file(change), key=f"{id(change)}")
+            table.add_row(render_file(change, self.app.current_theme), key=f"{id(change)}")
         self.refresh_bindings()  # the table's d/enter gate on rows having landed
 
     def _show_range_files(self) -> None:
@@ -326,7 +334,11 @@ class RangeDiffScreen(HunkNavigation, ModalScreen[None]):
             if not diff.hunks:
                 log.write(Text("No text differences", style="dim"))
                 return
-            renderer = DiffRenderer(self.change.path, dark=self.app.current_theme.dark)
+            renderer = DiffRenderer(
+                self.change.path,
+                dark=self.app.current_theme.dark,
+                theme_name=self.app.theme,
+            )
             width = log.size.width - 2 if log.size.width > 10 else 140
             for line in renderer.render(diff, self.mode, width):
                 log.write(line)

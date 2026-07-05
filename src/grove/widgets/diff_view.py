@@ -129,6 +129,7 @@ class DiffPanel(HunkNavigation, Vertical):
                 self._change.path if self._change else "",
                 blame=blame,
                 dark=self.app.current_theme.dark if dark is None else dark,
+                theme_name=self.app.theme,
             )
             width = log.size.width - 2 if log.size.width > 10 else 120
             for line in renderer.render(diff, self.mode, width):

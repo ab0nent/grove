@@ -157,7 +157,17 @@ class WorkTree(DirectoryTree):
         ):
             # the name carries its VCS status color, exactly the Local Changes
             # legend (modified blue, added green, untracked yellow, …)
-            text.stylize(STATUS_STYLES.get(status, ""), len(self.ICON_FILE), len(text))
+            from grove.ui import theme
+
+            text.stylize(
+                theme.status_style(
+                    self.app.current_theme,
+                    status,
+                    STATUS_STYLES.get(status, ""),
+                ),
+                len(self.ICON_FILE),
+                len(text),
+            )
         if empty:
             # a collapsed folder gives no other clue whether expanding it
             # would show anything (Nerd Font mode also outlines the icon)

@@ -202,12 +202,28 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
     async with app.run_test(size=(160, 48)) as pilot:
         table = app.query_one(CommitGraphPanel).query_one(DataTable)
         await wait_for_rows(pilot, table)
-        assert set(app.available_themes) == {"grove-zinc-dark", "grove-zinc-light"}
+        assert set(app.available_themes) == {
+            "grove-zinc-dark",
+            "grove-zinc-light",
+            "Dracula",
+            "Super Dark",
+        }
         assert app.theme == "grove-zinc-dark"
         await pilot.press("ctrl+shift+l")
         await pilot.pause(0.1)
         assert app.theme == "grove-zinc-light"
         assert GroveConfig.load().theme == "grove-zinc-light"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+        assert app.theme == "Dracula"
+        assert GroveConfig.load().theme == "Dracula"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+        assert app.theme == "Super Dark"
+        assert GroveConfig.load().theme == "Super Dark"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
+        assert app.theme == "grove-zinc-dark"
 
 
 async def test_theme_toggle_rerenders_local_changes_diff(repo, monkeypatch, tmp_path):

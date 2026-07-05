@@ -126,7 +126,10 @@ class StashView(Horizontal):
         )
 
     def _render_row(self, change: FileChange) -> Text:
-        text = Text("● " if change.path in self._selected_files else "  ", style=theme.PRIMARY)
+        text = Text(
+            "● " if change.path in self._selected_files else "  ",
+            style=theme.primary_style(self.app.current_theme),
+        )
         text.append_text(render_file(change))
         return text
 

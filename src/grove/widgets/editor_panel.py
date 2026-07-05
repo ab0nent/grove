@@ -172,10 +172,10 @@ class ChangeGutter(Widget):
     # Local Changes legend's colors; a deletion has no line of its own, so
     # it renders as a red edge marker on the line beside the gap
     _GLYPHS = {
-        "A": ("▎", STATUS_STYLES["A"]),
-        "M": ("▎", STATUS_STYLES["M"]),
-        "D": ("▁", theme.RED),
-        "T": ("▔", theme.RED),
+        "A": "▎",
+        "M": "▎",
+        "D": "▁",
+        "T": "▔",
     }
 
     def __init__(self) -> None:
@@ -211,7 +211,12 @@ class ChangeGutter(Widget):
         marker = self._markers.get(line_number) if line_number is not None else None
         if marker is None:
             return Strip.blank(width, EMPTY_STYLE)
-        glyph, style = self._GLYPHS[marker]
+        glyph = self._GLYPHS[marker]
+        style = theme.status_style(
+            self.app.current_theme,
+            marker,
+            STATUS_STYLES.get(marker, theme.RED),
+        )
         return Strip([Segment(glyph, Style.parse(style))]).adjust_cell_length(
             width, EMPTY_STYLE
         )

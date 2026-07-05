@@ -19,7 +19,7 @@ from grove.config import GroveConfig
 from grove.git.service import GitError, GitService
 from grove.ui.theme import (
     GROVE_DARK_THEME_NAME,
-    GROVE_LIGHT_THEME_NAME,
+    GROVE_THEME_LABELS,
     GROVE_THEME_NAMES,
     GROVE_THEMES,
 )
@@ -388,7 +388,7 @@ class GroveApp(App):
                 tooltip="AI — enable and configure the local Ollama assistant"),
         # hidden too: rarely used, and it stays reachable via the command palette
         Binding("ctrl+shift+l", "toggle_theme", "Theme", show=False,
-                tooltip="Switch between Grove's dark and light themes"),
+                tooltip="Cycle Grove's built-in themes"),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
         # shadow Textual's built-in priority ctrl+q (plain quit): quitting is
@@ -542,15 +542,12 @@ class GroveApp(App):
                 self.unregister_theme(theme_name)
 
     def action_toggle_theme(self) -> None:
-        next_theme = (
-            GROVE_LIGHT_THEME_NAME
-            if self.theme == GROVE_DARK_THEME_NAME
-            else GROVE_DARK_THEME_NAME
-        )
+        current = GROVE_THEME_NAMES.index(self._valid_theme(self.theme))
+        next_theme = GROVE_THEME_NAMES[(current + 1) % len(GROVE_THEME_NAMES)]
         self.theme = next_theme
         self.config.theme = next_theme
         self.config.save()
-        label = "Light" if next_theme == GROVE_LIGHT_THEME_NAME else "Dark"
+        label = GROVE_THEME_LABELS[next_theme]
         self.notify(f"{label} theme", timeout=2)
 
     def action_show_tab(self, pane_id: str) -> None:
