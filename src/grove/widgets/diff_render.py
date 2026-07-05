@@ -88,6 +88,17 @@ SUPER_DARK_DIFF = DiffPalette(
     syntax_theme="",
 )
 
+MATERIAL_DIFF = DiffPalette(
+    add_fg="#8ee9a7",
+    del_fg="#ffb4ab",
+    add_bg="on #123322",
+    del_bg="on #3a1f24",
+    add_emph="on #1f4a32",
+    del_emph="on #573036",
+    hunk_style="italic #80d8ff on #152a38",
+    syntax_theme="material",
+)
+
 
 def blame_author_width(blame: dict[int, BlameLine] | None) -> int:
     """Author column width fitting the longest committed author, clamped."""
@@ -184,7 +195,12 @@ class DiffRenderer:
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
-        self._palette = SUPER_DARK_DIFF if theme_name == "Super Dark" else DARK_DIFF if dark else LIGHT_DIFF
+        if theme_name == "Super Dark":
+            self._palette = SUPER_DARK_DIFF
+        elif theme_name == "Material":
+            self._palette = MATERIAL_DIFF
+        else:
+            self._palette = DARK_DIFF if dark else LIGHT_DIFF
         self._syntax: Syntax | None = None
         if self._palette.syntax_theme:
             try:

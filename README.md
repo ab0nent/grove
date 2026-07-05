@@ -4,7 +4,7 @@ A JetBrains-style Git tool window for the terminal, built with
 [Textual](https://textual.textualize.io/): a three-pane Log view, Local Changes
 with committing and stashing, branch management and remote sync, history
 editing, real shell sessions, a file explorer with an auto-saving editor, and
-optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, and Super Dark themes.
+optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, Super Dark, and Material themes.
 
 **Every git write Grove makes is one of a fixed, guarded set of operations in
 six areas: branch management
@@ -142,7 +142,7 @@ panel and the modal diff screens alike — JetBrains' next/previous change),
 `a` toggle blame annotations (per-line date,
 author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
 footer; there is no manual refresh key — refresh is automatic, see
-below), `ctrl+shift+l` cycles Zinc Dark, Zinc Light, Dracula, and Super Dark and saves the
+below), `ctrl+shift+l` cycles Zinc Dark, Zinc Light, Dracula, Super Dark, and Material and saves the
 choice (off the footer too; it's in the command palette). The footer shows only
 the keys that would currently do something — everywhere, actions follow the
 selected element: on the Local Changes file list they follow the highlighted
@@ -524,6 +524,5 @@ guarantee entirely: the shell is your own, Grove never types into it, and the
 editor only writes back exactly what you typed — neither goes through Grove's
 git layer.)
 Possible future polish: CI status column.
-
 
 

@@ -45,6 +45,7 @@ GROVE_DARK_THEME_NAME = "grove-zinc-dark"
 GROVE_LIGHT_THEME_NAME = "grove-zinc-light"
 GROVE_DRACULA_THEME_NAME = "Dracula"
 GROVE_SUPER_DARK_THEME_NAME = "Super Dark"
+GROVE_MATERIAL_THEME_NAME = "Material"
 
 
 def _variables(
@@ -287,11 +288,58 @@ GROVE_SUPER_DARK_THEME = Theme(
     ),
 )
 
+GROVE_MATERIAL_THEME = Theme(
+    name=GROVE_MATERIAL_THEME_NAME,
+    primary="#89b4ff",
+    secondary="#4f5f7a",
+    accent="#80d8ff",
+    warning="#ffcc80",
+    error="#ffb4ab",
+    success="#8ee9a7",
+    foreground="#e3e7ef",
+    background="#101418",
+    surface="#131820",
+    panel="#1b2028",
+    boost="#222832",
+    dark=True,
+    variables=_variables(
+        bg="#101418",
+        text="#e3e7ef",
+        text_muted="#aeb8c6",
+        primary="#89b4ff",
+        border="#2b313b",
+        border_focus="#4f5f7a",
+        primary_muted="#1e304f",
+        hover="#222832",
+        scrollbar_bg="#101418",
+        scrollbar="#2b313b",
+        scrollbar_hover="#4f5f7a",
+        text_dim="#7e8794",
+        status_modified="#ffb86b",
+        status_added="#8ee9a7",
+        status_deleted="#ffb4ab",
+        status_renamed="#80d8ff",
+        status_typechange="#c7b6ff",
+        status_untracked="#f6d365",
+        status_conflict="#ff8a80",
+        graph_lanes=(
+            "#89b4ff",
+            "#8ee9a7",
+            "#c7b6ff",
+            "#80d8ff",
+            "#f6d365",
+            "#ff8a80",
+            "#ffb86b",
+        ),
+    ),
+)
+
 GROVE_THEMES = (
     GROVE_DARK_THEME,
     GROVE_LIGHT_THEME,
     GROVE_DRACULA_THEME,
     GROVE_SUPER_DARK_THEME,
+    GROVE_MATERIAL_THEME,
 )
 GROVE_THEME_NAMES = tuple(theme.name for theme in GROVE_THEMES)
 GROVE_THEME_LABELS = {
@@ -299,4 +347,5 @@ GROVE_THEME_LABELS = {
     GROVE_LIGHT_THEME_NAME: "Zinc Light",
     GROVE_DRACULA_THEME_NAME: "Dracula",
     GROVE_SUPER_DARK_THEME_NAME: "Super Dark",
+    GROVE_MATERIAL_THEME_NAME: "Material",
 }
