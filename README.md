@@ -8,7 +8,8 @@ optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, Super
 
 **Every git write Grove makes is one of a fixed, guarded set of operations in
 six areas: branch management
-(checkout / create / delete / rename / rebase the current branch onto another /
+(checkout / create / delete — locally or, for a remote branch, on the remote
+itself / rename / rebase the current branch onto another /
 merge a branch into the current one), the
 stash, per-file housekeeping of local changes (add to VCS / untrack / add to
 .gitignore / delete untracked / rollback), committing local changes, history
@@ -21,7 +22,7 @@ otherwise touches your repository, index, or working tree. The git layer enforce
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
 mutating command), so the guarantee is structural, not a convention. Each sanctioned
 mutation is its own dedicated method (`switch_branch`, `create_branch`,
-`delete_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
+`delete_branch`, `delete_remote_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `ignore_files`,
 `delete_files`,
 `rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
@@ -42,11 +43,13 @@ divergence); undo and squash refuse merge commits
 too. A conflicting
 cherry-pick, revert, rebase, merge, or pull is aborted outright, so the repo is never
 left mid-sequence. Pushing likewise never forces: git refuses a non-fast-forward, so
-remote history can't be rewritten from Grove.
+remote history can't be rewritten from Grove. The one push that removes anything is
+`delete_remote_branch` (`git push <remote> --delete <branch>`), which can only ever
+delete a single branch whose remote-tracking ref exists — never overwrite or publish.
 The operations git has nothing (or nothing complete) to refuse for — stash
 deletion, deleting untracked files, rolling back changes, undoing a commit,
-force-deleting an unmerged branch, rebasing, merging, cherry-picking,
-reverting, pulling, pushing, and fetch–prune (which only refreshes
+force-deleting an unmerged branch, deleting a remote branch, rebasing, merging,
+cherry-picking, reverting, pulling, pushing, and fetch–prune (which only refreshes
 remote-tracking refs) —
 require confirmation
 in the UI (selective unstash adds its
@@ -150,8 +153,9 @@ file and the marks, so e.g. *Add to VCS* / *Ignore* / *Delete* appear only when
 an untracked file is targeted, *Untrack* only for a newly added one, *Rollback*
 only for tracked changes, and *Annotate* never for a file with no blame to
 show (with no changes at all, the diff/annotate/summarize keys disappear
-entirely); on the branch tree *Rename*/*Delete* offer themselves for local
-branches only, *Checkout* for any branch that isn't checked out (never tags),
+entirely); on the branch tree *Rename* offers itself for local branches only,
+*Delete* for local non-current and remote branches,
+*Checkout* for any branch that isn't checked out (never tags),
 *Rebase*/*Merge* never for tags or the current branch; in the commit graph *Undo*/*Edit
 msg*/*Date* appear only with the HEAD commit selected, *Cherry-pick*/*Revert*
 never on a merge, and *Squash* only when the selected run actually ends at
@@ -191,10 +195,15 @@ local of that name is checked out as-is, and a name that exists on several
 remotes is refused as ambiguous; tags are not checkout-able; moving the cursor
 only previews a ref's history, never checks anything out); `n` creates a branch from the selected ref (or from HEAD
 when the HEAD row is selected) and checks it out, prompting for a name; `m` renames
-a local branch (the prompt is prefilled with the old name); `x` deletes a local
-branch after a confirmation prompt (`git branch -d` — when the branch is not fully
-merged, a second confirmation offers force-delete; the checked-out branch is
-refused); `r` rebases the current branch onto the selected local or remote branch
+a local branch (the prompt is prefilled with the old name); `x` deletes the selected
+branch after a confirmation prompt — a local branch locally (`git branch -d`; when
+the branch is not fully merged, a second confirmation offers force-delete, and the
+checked-out branch is refused; if a tracked remote branch still exists, a follow-up
+prompt offers to delete it too, JetBrains-style), a remote branch on the remote
+itself (`git push <remote> --delete <branch>` — it removes the branch for everyone
+using that remote and can't be undone from Grove, so the prompt says so; there is
+still no force push, and this is the only push that can ever remove anything);
+`r` rebases the current branch onto the selected local or remote branch
 after a confirmation prompt (refused if any commit that would be rewritten is
 already on a remote; a conflicting rebase is aborted outright rather than leaving
 the repo mid-rebase); `shift+m` merges the selected local or remote branch into the

@@ -74,7 +74,8 @@ class BranchTreePanel(Vertical):
         Binding("m", "rename_branch", "Rename",
                 tooltip="Rename the selected local branch"),
         Binding("x", "delete_branch", "Delete",
-                tooltip="Delete the selected local branch (asks to confirm)"),
+                tooltip="Delete the selected branch — a local branch locally, a "
+                "remote branch on the remote itself (asks to confirm)"),
         Binding("r", "rebase", "Rebase onto",
                 tooltip="Rebase the current branch's unpushed commits onto the selected branch"),
         Binding("M", "merge", "Merge", key_display="shift+m",
@@ -110,11 +111,13 @@ class BranchTreePanel(Vertical):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """The branch keys follow the selected node (JetBrains-style): rename
-        and delete offer themselves for local branches only, checkout for any
-        non-current branch (a remote one gets a local tracking branch),
-        compare for any ref but the HEAD row, rebase/merge for other branches,
-        pull/push only on a checked-out branch. The highlight handler and
-        _rebuild call refresh_bindings() so the footer tracks the cursor."""
+        offers itself for local branches only, delete for local non-current
+        and remote branches (a remote one is deleted on the remote itself),
+        checkout for any non-current branch (a remote one gets a local
+        tracking branch), compare for any ref but the HEAD row, rebase/merge
+        for other branches, pull/push only on a checked-out branch. The
+        highlight handler and _rebuild call refresh_bindings() so the footer
+        tracks the cursor."""
         try:
             tree = self.query_one(Tree)
             filter_input = self.query_one("#branch-filter", Input)
@@ -143,7 +146,10 @@ class BranchTreePanel(Vertical):
         if action == "rename_branch":
             return (ref is not None and ref.kind == "local") or None
         if action == "delete_branch":
-            return (ref is not None and ref.kind == "local" and not ref.is_head) or None
+            return (
+                ref is not None
+                and (ref.kind == "remote" or (ref.kind == "local" and not ref.is_head))
+            ) or None
         if action in ("rebase", "merge"):
             if self._current_branch() is None:
                 return None  # detached HEAD: nothing to rebase or merge into
@@ -427,25 +433,77 @@ class BranchTreePanel(Vertical):
         from grove.widgets.confirm_modal import ConfirmModal
 
         ref = self._selected_ref()
-        if ref is None or ref.kind != "local":
-            self.notify("Select a local branch to delete", timeout=3)
+        if ref is None or ref.kind == "tag":
+            self.notify("Select a branch to delete", timeout=3)
+            return
+        if ref.kind == "remote":
+            # JetBrains-style: deleting origin/topic means deleting topic on
+            # origin itself (git push --delete) — outward-facing and not
+            # undoable from here, hence its own strongly-worded confirmation
+            self._confirm_remote_delete(ref.name)
             return
         if ref.is_head:
             self.notify("Cannot delete the checked-out branch", timeout=3)
             return
+        # after the local delete, a still-existing tracked remote branch is
+        # offered for deletion too (JetBrains' notification link, as a modal)
+        upstream = ref.upstream if not ref.upstream_gone else None
 
         def on_confirm(confirmed: bool | None) -> None:
             if confirmed:
-                self._delete(ref.name)
+                self._delete(ref.name, upstream=upstream)
 
         self.app.push_screen(
             ConfirmModal(f"Delete branch {ref.name}?", title="Delete branch"), on_confirm
         )
 
+    def _confirm_remote_delete(self, tracking_name: str, *, also: bool = False) -> None:
+        """Confirm, then delete the branch behind remote-tracking ref
+        *tracking_name* (e.g. ``origin/topic``) on its remote. *also* words
+        the prompt as the follow-up after a local delete."""
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        remote, _, branch = tracking_name.partition("/")
+        lead = (
+            f"Also delete the tracked remote branch {tracking_name}?"
+            if also
+            else f"Delete branch {tracking_name} on the remote?"
+        )
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._delete_remote(remote, branch)
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"{lead}\n\n"
+                f"Removes {branch} for everyone using {remote}; "
+                "Grove cannot restore it.",
+                title="Delete remote branch",
+            ),
+            on_confirm,
+        )
+
     @work(group="branch-mutate")
-    async def _delete(self, name: str, *, force: bool = False) -> None:
+    async def _delete_remote(self, remote: str, branch: str) -> None:
+        try:
+            await self.git.delete_remote_branch(remote, branch)
+        except GitError as error:
+            self.notify(
+                error.stderr.strip() or str(error),
+                severity="error",
+                title="delete remote branch",
+            )
+            return
+        self.notify(f"Deleted {branch} on {remote}", timeout=3)
+        self.app.refresh_all()
+
+    @work(group="branch-mutate")
+    async def _delete(self, name: str, *, force: bool = False, upstream: str | None = None) -> None:
         """Delete via plain ``-d``; when git refuses an unmerged branch, offer
-        force-delete behind a second confirmation instead of failing flat."""
+        force-delete behind a second confirmation instead of failing flat.
+        After a successful delete, a tracked remote branch is offered for
+        deletion too — behind its own confirmation, never automatically."""
         from grove.widgets.confirm_modal import ConfirmModal
 
         try:
@@ -456,7 +514,7 @@ class BranchTreePanel(Vertical):
 
                 def on_confirm(confirmed: bool | None) -> None:
                     if confirmed:
-                        self._delete(name, force=True)
+                        self._delete(name, force=True, upstream=upstream)
 
                 self.app.push_screen(
                     ConfirmModal(
@@ -472,6 +530,8 @@ class BranchTreePanel(Vertical):
             return
         self.notify(f"Deleted branch {name}", timeout=3)
         self.app.refresh_all()
+        if upstream is not None:
+            self._confirm_remote_delete(upstream, also=True)
 
     def action_rebase(self) -> None:
         from grove.widgets.confirm_modal import ConfirmModal

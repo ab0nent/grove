@@ -2,7 +2,8 @@
 
 Grove is a read-only git viewer with a small set of sanctioned mutations:
 branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
-``rename_branch``, ``rebase_branch``, ``merge_branch``), the stash lifecycle
+``delete_remote_branch``, ``rename_branch``, ``rebase_branch``,
+``merge_branch``), the stash lifecycle
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 ``ignore_files``, ``delete_files``, ``rollback_files``), committing local changes
@@ -160,6 +161,40 @@ class GitService:
         if force:
             args.append("--force")
         await self._exec(*args, name)
+
+    async def delete_remote_branch(self, remote: str, branch: str) -> None:
+        """Delete *branch* on *remote* (``git push <remote> --delete
+        <branch>``) — a sanctioned mutation (see module docstring), and the
+        one push Grove makes that isn't a plain push of the current branch:
+        JetBrains-style deletion of a remote branch from the branches tree.
+        Deleting on the remote affects everyone using it and cannot be undone
+        from this machine (recovery depends on the server or other clones),
+        and git has nothing to refuse, so the UI must confirm before calling
+        it.
+
+        Still no force flags and no general refspecs: ``--delete`` with a
+        single branch name can only ever remove ``refs/heads/<branch>`` on
+        the remote — it can never overwrite or publish anything. Restricted
+        to branches whose remote-tracking ref ``<remote>/<branch>`` exists
+        locally (validated against ``for-each-ref``), so only a branch the
+        tree actually shows can be deleted, and the symbolic ``HEAD`` is
+        refused outright. A successful deletion also drops the local
+        remote-tracking ref; the server may still refuse on its own (e.g. a
+        protected or default branch on a hosting service).
+        """
+        if not remote.strip() or branch.strip() in ("", "HEAD"):
+            raise GitError(
+                ("push", "--delete"), 1,
+                f"refusing to delete remote ref {remote!r}/{branch!r}",
+            )
+        tracking = f"refs/remotes/{remote}/{branch}"
+        known = await self._run("for-each-ref", "--format=%(refname)", tracking)
+        if tracking not in {line.strip() for line in known.splitlines()}:
+            raise GitError(
+                ("push", "--delete"), 1,
+                f"refusing to delete: no remote-tracking ref {remote}/{branch}",
+            )
+        await self._exec("push", remote, "--delete", branch)
 
     async def rename_branch(self, old: str, new: str) -> None:
         """Rename local branch *old* to *new* (plain ``git branch --move``) —

@@ -10,7 +10,7 @@ from grove.widgets.branch_tree import BranchTreePanel
 from grove.widgets.confirm_modal import ConfirmModal
 from tests.conftest import git
 from tests.test_app import current_branch, find_node, reveal
-from tests.test_branch_ops import _wait_for, commit_file
+from tests.test_branch_ops import _wait_for, commit_file, subprocess_branches
 
 
 def make_origin(repo):
@@ -384,3 +384,116 @@ async def test_fetch_confirm_flow_invokes_prune(repo):
             assert await _wait_for(pilot, lambda: bool(calls))
     finally:
         GitService.fetch_prune = original
+
+
+# --- delete remote branch ---
+
+
+def remote_branch_exists(origin, name):
+    result = subprocess.run(
+        ["git", "-C", str(origin), "show-ref", "--verify", "--quiet", f"refs/heads/{name}"],
+        capture_output=True,
+    )
+    return result.returncode == 0
+
+
+async def test_delete_remote_branch_removes_branch_on_origin(repo):
+    origin = make_origin(repo)
+    publish_remote_only_branch(repo)
+    service = GitService(repo)
+    assert remote_branch_exists(origin, "topic")
+    await service.delete_remote_branch("origin", "topic")
+    assert not remote_branch_exists(origin, "topic")
+    # the local remote-tracking ref is dropped by the push too
+    assert not any(r.name == "origin/topic" for r in await service.refs())
+
+
+async def test_delete_remote_branch_refuses_unknown_tracking_ref(repo):
+    make_origin(repo)
+    with pytest.raises(GitError, match="no remote-tracking ref"):
+        await GitService(repo).delete_remote_branch("origin", "nope")
+
+
+async def test_delete_remote_branch_refuses_head_and_empty_names(repo):
+    make_origin(repo)
+    service = GitService(repo)
+    with pytest.raises(GitError, match="refusing to delete"):
+        await service.delete_remote_branch("origin", "HEAD")
+    with pytest.raises(GitError, match="refusing to delete"):
+        await service.delete_remote_branch("origin", "  ")
+    with pytest.raises(GitError, match="refusing to delete"):
+        await service.delete_remote_branch("", "main")
+
+
+async def test_delete_remote_branch_confirm_flow(repo):
+    origin = make_origin(repo)
+    publish_remote_only_branch(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        tree = await _focused_tree(app, pilot)
+        assert await _wait_for(pilot, lambda: find_node(tree.root, "origin/topic") is not None)
+        await reveal(pilot, tree, find_node(tree.root, "origin/topic"))
+        panel = app.query_one(BranchTreePanel)
+        assert panel.check_action("delete_branch", ()) is True  # x offers itself
+        assert panel.check_action("rename_branch", ()) is None  # but rename stays local-only
+        await pilot.press("x")
+        assert await _wait_for(
+            pilot, lambda: getattr(app.screen, "title_text", "") == "Delete remote branch"
+        )
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not remote_branch_exists(origin, "topic"))
+
+
+async def test_delete_local_branch_offers_tracked_remote_deletion(repo):
+    origin = make_origin(repo)
+    # a local branch with an upstream, merged into main so plain -d succeeds
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "push", "--set-upstream", "origin", "topic")
+    git(repo, "checkout", "main")
+    git(repo, "merge", "--no-ff", "topic", "-m", "merge topic")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        tree = await _focused_tree(app, pilot)
+        assert await _wait_for(pilot, lambda: find_node(tree.root, "topic") is not None)
+        await reveal(pilot, tree, find_node(tree.root, "topic"))
+        await pilot.press("x")
+        assert await _wait_for(
+            pilot, lambda: getattr(app.screen, "title_text", "") == "Delete branch"
+        )
+        await pilot.press("enter")
+        # the local delete lands, then the JetBrains-style follow-up appears
+        assert await _wait_for(pilot, lambda: "topic" not in subprocess_branches(repo))
+        assert await _wait_for(
+            pilot, lambda: getattr(app.screen, "title_text", "") == "Delete remote branch"
+        )
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not remote_branch_exists(origin, "topic"))
+
+
+async def test_declining_tracked_remote_deletion_keeps_remote_branch(repo):
+    origin = make_origin(repo)
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "push", "--set-upstream", "origin", "topic")
+    git(repo, "checkout", "main")
+    git(repo, "merge", "--no-ff", "topic", "-m", "merge topic")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        tree = await _focused_tree(app, pilot)
+        assert await _wait_for(pilot, lambda: find_node(tree.root, "topic") is not None)
+        await reveal(pilot, tree, find_node(tree.root, "topic"))
+        await pilot.press("x")
+        assert await _wait_for(
+            pilot, lambda: getattr(app.screen, "title_text", "") == "Delete branch"
+        )
+        await pilot.press("enter")
+        assert await _wait_for(
+            pilot, lambda: getattr(app.screen, "title_text", "") == "Delete remote branch"
+        )
+        await pilot.press("escape")  # decline: the remote branch must survive
+        await pilot.pause(0.3)
+        assert remote_branch_exists(origin, "topic")
