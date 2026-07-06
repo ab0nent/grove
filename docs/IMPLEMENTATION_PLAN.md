@@ -91,7 +91,25 @@ session. If nothing deviated, write "as planned".
     (1 git-layer counts + dirty/stash label + ahead strip + detached). Full suite 377
     green, ruff clean.
 - [ ] **Step 6 — Hunk-level commit**
-  - [ ] 6a — git layer (`hunk_patch`, `commit_hunks`) · done: — · commit/PR: — · notes: —
+  - [x] 6a — git layer (`hunk_patch`, `commit_hunks`) · done: 2026-07-06 ·
+    commit/PR: branch `feat/hunk-commit-git` · notes: mostly as planned. New pure
+    `src/grove/git/patch.py` (`split_file_diff` + `hunk_patch`) slices selected
+    hunks verbatim from raw `git diff` text. `commit_hunks(selections, full_paths,
+    message)` builds the tree in a throwaway `GIT_INDEX_FILE` temp index
+    (`read-tree HEAD` → per-file `hunk_patch` + `apply --cached` → `add` whole
+    files → `write-tree` → `commit-tree -p HEAD`). **Deviation:** final move is
+    `git reset --mixed`, **not** `--soft` as the plan specified — with a partial
+    commit the new tree differs from the real index, so `--soft` leaves the
+    committed hunk showing as a spurious *staged reversal* (`MM` in status,
+    verified empirically); `--mixed` realigns the real index with the new HEAD
+    (exactly like `undo_commit`), keeping `git diff --cached` empty and the
+    unselected hunks as the file's remaining working-tree diff. 10 new tests in
+    `tests/test_hunk_commit.py` (3 `hunk_patch` incl. no-newline-EOF + apply
+    `--check`; 7 `commit_hunks` incl. one-hunk-leaves-rest with real-index-untouched
+    assertion, full+selection mix, and all refusals: empty message/selection,
+    untracked-in-selections, stale index, conflicted path). CLAUDE.md contract
+    paragraph updated; README deferred to 6b (no UI/key yet). Full suite 387 green,
+    ruff clean.
   - [ ] 6b — UI (hunk marks in DiffPanel, commit wiring) · done: — · commit/PR: — · notes: —
 - [ ] **Step 7 — Local-only changelists**
   - done: — · commit/PR: — · notes: —

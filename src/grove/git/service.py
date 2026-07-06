@@ -7,7 +7,7 @@ branch management (``switch_branch``, ``create_branch``, ``delete_branch``,
 (``stash_push``, ``stash_apply``, ``stash_restore_files``, ``stash_drop``),
 per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 ``ignore_files``, ``delete_files``, ``rollback_files``), committing local changes
-(``commit_changes``), history editing on the current branch
+(``commit_changes``, ``commit_hunks``), history editing on the current branch
 (``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
 ``amend_date``, ``squash_commits``), and remote sync of the current branch
 with its upstream (``pull``, ``push``, ``fetch_prune``).
@@ -24,7 +24,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Sequence
+import shutil
+import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +34,7 @@ from pathlib import Path
 from grove.git.blame import parse_blame
 from grove.git.log import LOG_FORMAT, parse_log, parse_name_status
 from grove.git.models import BlameLine, Commit, FileChange, Ref, StashEntry, WorkingChange
+from grove.git.patch import hunk_patch
 from grove.git.refs import REFS_FORMAT, parse_refs
 from grove.git.stash import STASH_FORMAT, parse_stash_list
 from grove.git.status import parse_status
@@ -609,6 +612,115 @@ class GitService:
             if untracked and not committed:
                 with contextlib.suppress(GitError):
                     await self._exec("restore", "--staged", "--", *untracked)
+
+    async def commit_hunks(
+        self,
+        selections: Mapping[str, Sequence[int]],
+        full_paths: Sequence[str],
+        message: str,
+    ) -> None:
+        """Commit only selected *hunks* of some files (plus whole *full_paths*)
+        as one new commit — a sanctioned mutation (see module docstring), the
+        partial-commit half of committing local changes.
+
+        *selections* maps a path to the indices of its hunks (in the current
+        ``git diff HEAD`` order) to include; *full_paths* names files committed
+        whole (tracked edits or untracked files with no per-hunk selection).
+        Like ``commit_changes`` a non-empty message is required, every path
+        must have a committable change in the current status, conflicted
+        (``U``) paths are refused, and an empty overall selection is refused.
+        Untracked (``?``) paths are refused *in selections* — an untracked file
+        has no hunks against HEAD, so it must be committed whole via
+        *full_paths*.
+
+        Crucially, this **never opens the user's real index or working tree** —
+        Grove still has no staging area. The tree is assembled in a throwaway
+        index file (``GIT_INDEX_FILE`` pointing inside a temp dir, removed in a
+        ``finally``): ``read-tree HEAD`` seeds it from HEAD, each selection's
+        partial patch (built by :func:`grove.git.patch.hunk_patch` from a fresh
+        ``git diff HEAD -- <path>``) is ``git apply --cached``-ed into it, whole
+        *full_paths* are ``git add``-ed into it, then ``write-tree`` +
+        ``commit-tree -p HEAD`` build the new commit. The branch ref is then
+        moved with ``git reset --mixed`` (not ``--soft``): because the new tree
+        differs from what the real index holds, ``--mixed`` re-points the real
+        index at the new commit so nothing shows up spuriously staged — keeping
+        Grove's index-equals-HEAD invariant exactly as ``undo_commit`` does —
+        while leaving the working tree untouched, so the unselected hunks stay
+        as the file's remaining working-tree diff. The real index is never
+        *opened* during the build (all staging happens in the temp index); the
+        final ``--mixed`` reset is the only real-index write, and it merely
+        realigns it with the new HEAD. If the working diff changed since the UI
+        captured hunk indices the
+        ``apply`` fails cleanly and the error tells the user to re-select. A
+        detached HEAD is allowed (``reset --mixed`` moves HEAD). Creating a
+        commit destroys nothing, so the message prompt is the only confirmation.
+        """
+        if not message.strip():
+            raise GitError(("commit-tree",), 1, "refusing to commit with an empty message")
+        if not selections and not full_paths:
+            raise GitError(("commit-tree",), 1, "refusing to commit an empty selection")
+        if any(not set(indices) for indices in selections.values()):
+            raise GitError(
+                ("commit-tree",), 1, "refusing to commit a file with no hunks selected"
+            )
+        changes = {c.path: c for c in await self.status()}
+        involved = [*selections, *full_paths]
+        missing = sorted(p for p in involved if p not in changes)
+        if missing:
+            raise GitError(
+                ("commit-tree",),
+                1,
+                "refusing to commit paths without committable changes: " + ", ".join(missing),
+            )
+        conflicted = sorted(p for p in involved if changes[p].status == "U")
+        if conflicted:
+            raise GitError(
+                ("commit-tree",), 1, "refusing to commit conflicted paths: " + ", ".join(conflicted)
+            )
+        untracked_selected = sorted(p for p in selections if changes[p].status == "?")
+        if untracked_selected:
+            raise GitError(
+                ("commit-tree",),
+                1,
+                "refusing to select hunks of untracked files (commit them whole): "
+                + ", ".join(untracked_selected),
+            )
+        tmpdir = Path(tempfile.mkdtemp(prefix="grove-hunk-"))
+        try:
+            env = {"GIT_INDEX_FILE": str(tmpdir / "index")}
+            await self._exec("read-tree", "HEAD", env=env)
+            patch_file = tmpdir / "patch"
+            for path, indices in selections.items():
+                raw = await self._run("diff", "--no-color", "HEAD", "--", path)
+                try:
+                    patch = hunk_patch(raw, path, set(indices))
+                except ValueError as error:
+                    raise GitError(("commit-tree",), 1, str(error)) from error
+                patch_file.write_text(patch)
+                try:
+                    await self._exec("apply", "--cached", str(patch_file), env=env)
+                except GitError as error:
+                    raise GitError(
+                        error.args_used,
+                        error.returncode,
+                        f"could not apply the selected hunks of {path} — the file changed, "
+                        f"re-select hunks: {error.stderr}",
+                    ) from error
+            if full_paths:
+                pathspec: list[str] = []
+                for path in full_paths:
+                    old = changes[path].old_path
+                    if old:
+                        pathspec.append(old)  # a rename stages both ends
+                    pathspec.append(path)
+                await self._exec("add", "--", *pathspec, env=env)
+            tree = (await self._exec("write-tree", env=env)).strip()
+            if tree == (await self._run("rev-parse", "HEAD^{tree}")).strip():
+                raise GitError(("commit-tree",), 1, "refusing to create an empty commit")
+            new_sha = (await self._exec("commit-tree", tree, "-p", "HEAD", "-m", message)).strip()
+            await self._exec("reset", "--mixed", new_sha)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
     async def stash_drop(self, entry: StashEntry) -> None:
         """Delete a stash entry — a sanctioned mutation (see module docstring).
