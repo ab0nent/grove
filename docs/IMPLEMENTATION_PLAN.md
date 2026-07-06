@@ -28,8 +28,19 @@ session. If nothing deviated, write "as planned".
     planned — `if not self.is_mounted: return` after the await in both
     `refresh_stashes` and `_show_files`; no test changes needed. Stash test files
     passed 10/10 in a loop; full suite green.
-- [ ] **Step 2 — Help overlay + command palette**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 2 — Help overlay + command palette**
+  - done: 2026-07-06 · commit/PR: branch `feat/help-overlay` · notes: mostly as
+    planned. `HelpScreen(ModalScreen[None])` snapshots `active_bindings` before the
+    push, drops disabled entries, and groups by namespace class name (friendly-name
+    map + CamelCase humanizer fallback). Deviation: renders one `rich.table.Table`
+    grid **per group in its own `Static`** rather than a single `rich.console.Group`
+    in one `Static` — a Rich `Group` failed to paint (`'Group' object has no
+    attribute 'render_strips'`) under Textual 8.2, while individual Tables render
+    fine (as elsewhere in the app). `?` = `question_mark`, added to `GroveApp.BINDINGS`
+    (footer-shown) and to the terminal-focus `check_action` gate. `get_system_commands`
+    yields the six tab switches + Cycle theme + Help + a confirmed Quit, filtering
+    Textual's unconfirmed `Quit` out of the inherited defaults. 5 new tests in
+    `tests/test_help.py`; full suite 360 green, ruff clean.
 - [ ] **Step 3 — Push preview (Outgoing screen)**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 4 — Read-only conflict report**
@@ -175,11 +186,14 @@ new `tests/test_help.py`.
     pushing the modal (pushing changes `app.screen`): in the app action, snapshot
     `self.screen.active_bindings` — a mapping of key → (namespace, binding, enabled) —
     and pass the snapshot into the `HelpScreen` constructor.
-  - Render as a scrollable table grouped by the owning widget (the namespace), one row
+  - Render as a scrollable list grouped by the owning widget (the namespace), one row
     per binding: `key_display or key`, `description`, and the binding's `tooltip`
     (every Grove binding has one). Skip disabled entries. Include the app-level
     footer-hidden bindings (`1`–`6` tabs, `ctrl+shift+l` theme) so the overlay is the
-    one place that documents them.
+    one place that documents them. **Implemented (deviation):** one `rich.table.Table`
+    grid per group, each in its own `Static` inside a `VerticalScroll` — a single
+    `rich.console.Group` in one `Static` failed to paint under Textual 8.2
+    (`'Group' object has no attribute 'render_strips'`).
   - The modal embeds `GroveFooter` and binds `escape`/`?` → dismiss, each with a
     tooltip.
 - **App binding.** On `GroveApp.BINDINGS` add

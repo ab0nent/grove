@@ -389,6 +389,8 @@ class GroveApp(App):
         # hidden too: rarely used, and it stays reachable via the command palette
         Binding("ctrl+shift+l", "toggle_theme", "Theme", show=False,
                 tooltip="Cycle Grove's built-in themes"),
+        Binding("question_mark", "help", "Help", key_display="?",
+                tooltip="Show every key that works right now, grouped by panel."),
         Binding("q", "confirm_quit", "Quit", tooltip="Quit Grove (asks to confirm)"),
         Binding("escape", "confirm_quit", "Quit", show=False),
         # shadow Textual's built-in priority ctrl+q (plain quit): quitting is
@@ -566,6 +568,53 @@ class GroveApp(App):
         # (The TabActivated handler focuses again later, which is a harmless no-op.)
         self._focus_pane(tabs.get_pane(pane_id))
 
+    def get_system_commands(self, screen):
+        """Grove's command-palette entries: tab switches, theme cycle, help, and
+        a confirmed quit — plus Textual's defaults, minus its unconfirmed Quit
+        (quitting in Grove always routes through the stay-or-exit prompt)."""
+        from textual.app import SystemCommand
+
+        for command in super().get_system_commands(screen):
+            if command.callback == self.action_quit:
+                continue  # replaced by the confirmed quit below
+            yield command
+        tabs = (
+            ("tab-local-changes", "Local Changes"),
+            ("tab-log", "Log"),
+            ("tab-explorer", "Explorer"),
+            ("tab-terminal", "Terminal"),
+            ("tab-stash", "Stash"),
+            ("tab-ai", "AI"),
+        )
+        for pane_id, name in tabs:
+            yield SystemCommand(
+                f"Go to: {name}",
+                f"Switch to the {name} tab",
+                lambda pane_id=pane_id: self.action_show_tab(pane_id),
+            )
+        yield SystemCommand(
+            "Cycle theme", "Cycle Grove's built-in themes", self.action_toggle_theme
+        )
+        yield SystemCommand(
+            "Help", "Show every key that works right now, grouped by panel",
+            self.action_help,
+        )
+        yield SystemCommand(
+            "Quit", "Quit Grove (asks to confirm)", self.action_confirm_quit
+        )
+
+    def action_help(self) -> None:
+        """Open the `?` help overlay listing every currently-active key.
+        No-ops while another screen is stacked (the same guard as
+        action_confirm_quit), so pressing ? inside a modal does nothing."""
+        if len(self.screen_stack) > 1:
+            return
+        from grove.widgets.help_screen import HelpScreen
+
+        # snapshot the active bindings BEFORE pushing — pushing changes
+        # app.screen, so we'd otherwise capture the help screen's own keys
+        self.push_screen(HelpScreen(dict(self.screen.active_bindings)))
+
     def action_close_editor_tab(self, pane_id: str) -> None:
         """Close one Explorer editor subtab — the ✕ on the subtab's label.
         The label's link action lands here (app-qualified) because Textual's
@@ -600,7 +649,7 @@ class GroveApp(App):
                 break
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("show_tab", "confirm_quit", "toggle_theme") and isinstance(
+        if action in ("show_tab", "confirm_quit", "toggle_theme", "help") and isinstance(
             self.focused, Terminal
         ):
             # with a shell focused these keys are typed into the shell, so the

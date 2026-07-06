@@ -143,10 +143,15 @@ tooltip describing what it does), arrows to navigate, `/` search, `h` file histo
 `n`/`p` jump to the next/previous hunk in any diff view (the Local Changes
 panel and the modal diff screens alike — JetBrains' next/previous change),
 `a` toggle blame annotations (per-line date,
-author, and commit — JetBrains "Annotate"), `q` quit (shown on the right side of the
-footer; there is no manual refresh key — refresh is automatic, see
-below), `ctrl+shift+l` cycles Zinc Dark, Zinc Light, Dracula, Super Dark, and Material and saves the
-choice (off the footer too; it's in the command palette). The footer shows only
+author, and commit — JetBrains "Annotate"), `?` a help overlay listing every key
+that works right now (grouped by panel, respecting the same gates the footer
+does — the one place the footer-hidden keys are spelled out), `q` quit (shown on
+the right side of the footer; there is no manual refresh key — refresh is
+automatic, see below), `ctrl+shift+l` cycles Zinc Dark, Zinc Light, Dracula, Super Dark, and Material and saves the
+choice (off the footer too; it's in the command palette). Grove's actions also
+appear in Textual's command palette (`ctrl+p`): jump to any tab, cycle the
+theme, open help, and quit (routed through the same confirmation prompt, never
+an unconfirmed quit). The footer shows only
 the keys that would currently do something — everywhere, actions follow the
 selected element: on the Local Changes file list they follow the highlighted
 file and the marks, so e.g. *Add to VCS* / *Ignore* / *Delete* appear only when
