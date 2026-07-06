@@ -4,7 +4,7 @@ A JetBrains-style Git tool window for the terminal, built with
 [Textual](https://textual.textualize.io/): a three-pane Log view, Local Changes
 with committing and stashing, branch management and remote sync, history
 editing, real shell sessions, a file explorer with an auto-saving editor, and
-optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, Super Dark, and Material themes.
+optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, Super Dark, and Material (the default) themes.
 
 **Every git write Grove makes is one of a fixed, guarded set of operations in
 six areas: branch management

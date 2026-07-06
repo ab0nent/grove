@@ -118,13 +118,13 @@ async def test_apply_ai_config_preserves_selected_theme(repo, monkeypatch, tmp_p
         await pilot.press("ctrl+shift+l")
         await pilot.press("ctrl+shift+l")
         await pilot.pause()
-        assert app.theme == "Dracula"
+        assert app.theme == "grove-zinc-light"
 
         stale_config = replace(app.config, theme="grove-zinc-dark", ollama_url="http://127.0.0.1")
         app.apply_ai_config(stale_config)
         await pilot.pause()
 
-        assert GroveConfig.load().theme == "Dracula"
+        assert GroveConfig.load().theme == "grove-zinc-light"
 
 
 async def test_docs_links_open_browser(repo, monkeypatch, tmp_path):

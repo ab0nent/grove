@@ -16,10 +16,9 @@ from textual.content import Content
 from textual.widgets import Static, TabbedContent, TabPane
 
 from grove.ai import AIService
-from grove.config import GroveConfig
+from grove.config import DEFAULT_THEME, GroveConfig
 from grove.git.service import GitError, GitService
 from grove.ui.theme import (
-    GROVE_DARK_THEME_NAME,
     GROVE_THEME_LABELS,
     GROVE_THEME_NAMES,
     GROVE_THEMES,
@@ -535,7 +534,7 @@ class GroveApp(App):
         self.push_screen(ConfirmModal("Quit Grove?", title="Quit"), on_confirm)
 
     def _valid_theme(self, name: str) -> str:
-        return name if name in GROVE_THEME_NAMES else GROVE_DARK_THEME_NAME
+        return name if name in GROVE_THEME_NAMES else DEFAULT_THEME
 
     def _keep_only_grove_themes(self) -> None:
         for theme_name in tuple(self.available_themes):

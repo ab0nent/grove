@@ -15,7 +15,7 @@ from pathlib import Path
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:3b"
-DEFAULT_THEME = "grove-zinc-dark"
+DEFAULT_THEME = "Material"
 
 
 def config_path() -> Path:

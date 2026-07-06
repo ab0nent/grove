@@ -209,7 +209,11 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
             "Super Dark",
             "Material",
         }
+        assert app.theme == "Material"
+        await pilot.press("ctrl+shift+l")
+        await pilot.pause(0.1)
         assert app.theme == "grove-zinc-dark"
+        assert GroveConfig.load().theme == "grove-zinc-dark"
         await pilot.press("ctrl+shift+l")
         await pilot.pause(0.1)
         assert app.theme == "grove-zinc-light"
@@ -225,10 +229,6 @@ async def test_theme_toggle_persists_choice(repo, monkeypatch, tmp_path):
         await pilot.press("ctrl+shift+l")
         await pilot.pause(0.1)
         assert app.theme == "Material"
-        assert GroveConfig.load().theme == "Material"
-        await pilot.press("ctrl+shift+l")
-        await pilot.pause(0.1)
-        assert app.theme == "grove-zinc-dark"
 
 
 async def test_theme_assignment_persists_choice(repo, monkeypatch, tmp_path):
@@ -265,13 +265,13 @@ async def test_theme_toggle_rerenders_local_changes_diff(repo, monkeypatch, tmp_
             if log.lines:
                 break
             await pilot.pause(0.05)
-        assert any("on #102317" in style for style in log_styles(log))
+        assert any("on #123322" in style for style in log_styles(log))
 
         await pilot.press("ctrl+shift+l")
         await pilot.pause(0.1)
 
-        assert any("on #ecfdf3" in style for style in log_styles(log))
-        assert not any("on #102317" in style for style in log_styles(log))
+        assert any("on #102317" in style for style in log_styles(log))
+        assert not any("on #123322" in style for style in log_styles(log))
 
 
 async def test_quit_asks_for_confirmation(repo):

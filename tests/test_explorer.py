@@ -858,7 +858,7 @@ async def wait_for(pilot, predicate, message):
 async def test_tree_marks_files_with_vcs_status_colors(repo):
     from rich.style import Style
 
-    from grove.widgets.changes_list import STATUS_STYLES
+    from grove.ui.theme import status_style
 
     (repo / "a.txt").write_text("one\nmore\nextra\n")  # modified vs HEAD
     (repo / "new.txt").write_text("hi\n")  # untracked
@@ -871,15 +871,18 @@ async def test_tree_marks_files_with_vcs_status_colors(repo):
         assert tree._vcs_statuses[repo / "new.txt"] == "?"
         await wait_for(pilot, lambda: tree.root.children, "tree never populated")
 
+        modified_style = status_style(app.current_theme, "M")
+        untracked_style = status_style(app.current_theme, "?")
+
         def label_styles(name):
             node = next(c for c in tree.root.children if c.data.path.name == name)
             text = tree.render_label(node, Style(), Style())
             return {span.style for span in text.spans}
 
         # file names carry the Local Changes legend's colors; b.txt is clean
-        assert STATUS_STYLES["M"] in label_styles("a.txt")
-        assert STATUS_STYLES["?"] in label_styles("new.txt")
-        assert STATUS_STYLES["M"] not in label_styles("b.txt")
+        assert modified_style in label_styles("a.txt")
+        assert untracked_style in label_styles("new.txt")
+        assert modified_style not in label_styles("b.txt")
 
         # the focused cursor row drops the tint: modified shares the cursor's
         # exact $primary color, so the name would vanish into the background
@@ -887,7 +890,7 @@ async def test_tree_marks_files_with_vcs_status_colors(repo):
         node = next(c for c in tree.root.children if c.data.path.name == "a.txt")
         tree.move_cursor(node)
         await pilot.pause()
-        assert STATUS_STYLES["M"] not in label_styles("a.txt")
+        assert modified_style not in label_styles("a.txt")
 
 
 async def test_editor_marks_changed_lines(repo):
