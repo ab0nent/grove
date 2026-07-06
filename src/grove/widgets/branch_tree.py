@@ -83,7 +83,8 @@ class BranchTreePanel(Vertical):
         Binding("u", "update", "Pull",
                 tooltip="Pull the current branch from its upstream (always a merge, never a rebase)"),
         Binding("p", "push", "Push",
-                tooltip="Push the current branch to its upstream — plain push, never forced"),
+                tooltip="Push the current branch to its upstream — previews the outgoing "
+                "commits first (plain push, never forced)"),
         Binding("f", "fetch", "Fetch/prune",
                 tooltip="Fetch from the remote and prune stale remote-tracking branches"),
     ]
@@ -631,25 +632,42 @@ class BranchTreePanel(Vertical):
         self.app.refresh_all()
 
     def action_push(self) -> None:
-        from grove.widgets.confirm_modal import ConfirmModal
-
         current = self._current_branch()
         if current is None:
             self.notify("Cannot push a detached HEAD", timeout=3)
             return
+        self._begin_push(current)
+
+    @work(group="branch-mutate")
+    async def _begin_push(self, branch: str) -> None:
+        """Resolve the upstream, then confirm the push. With an upstream, show
+        the JetBrains-style Outgoing preview (the commits/files about to be
+        pushed); on confirm run the unchanged ``_push``. Without one, keep the
+        plain ConfirmModal → publish flow ``_push`` already owns."""
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        try:
+            upstream = await self.git.upstream_of_head()
+        except GitError:
+            upstream = None
 
         def on_confirm(confirmed: bool | None) -> None:
             if confirmed:
-                self._push(current)
+                self._push(branch)
 
-        self.app.push_screen(
-            ConfirmModal(
-                f"Push {current} to its upstream?\n\n"
-                "A plain push: git refuses a non-fast-forward.",
-                title="Push",
-            ),
-            on_confirm,
-        )
+        if upstream is None:
+            self.app.push_screen(
+                ConfirmModal(
+                    f"Push {branch} to its upstream?\n\n"
+                    "A plain push: git refuses a non-fast-forward.",
+                    title="Push",
+                ),
+                on_confirm,
+            )
+            return
+        from grove.widgets.outgoing_screen import OutgoingScreen
+
+        self.app.push_screen(OutgoingScreen(self.git, branch, upstream), on_confirm)
 
     @work(group="branch-mutate")
     async def _push(self, branch: str, *, set_upstream: bool = False) -> None:

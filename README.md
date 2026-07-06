@@ -218,9 +218,14 @@ mid-merge);
 `u` pulls the current branch from its upstream after a confirmation prompt
 (`git pull --no-rebase` — fetch plus merge, whatever `pull.rebase` says, so a
 conflicting pull is aborted outright like a merge); `p` pushes the current branch to
-its upstream after a confirmation prompt (plain `git push` — git refuses a
-non-fast-forward, and there is no force-push; when the branch has no upstream yet, a
-second confirmation offers to publish it as `origin/<branch>`); `f` fetches from
+its upstream after a JetBrains-style Outgoing preview — a modal listing the commits
+about to be pushed (`@{u}..HEAD`), each commit's changed files, and per-file diffs
+(`enter`/`d` on a file), with the branch behind its upstream warned (git would refuse
+the resulting non-fast-forward); the preview *is* the confirmation, so `p` there
+pushes (plain `git push` — git refuses a non-fast-forward, and there is no
+force-push). When the branch has no upstream yet, the preview is skipped for the
+original plain confirmation, whose second confirmation offers to publish it as
+`origin/<branch>`. `f` fetches from
 origin and prunes deleted remote branches after a confirmation prompt (plain
 `git fetch --prune` — it only refreshes remote-tracking refs, never touching your
 working tree, index, or local branches, so remotely-deleted branches disappear from

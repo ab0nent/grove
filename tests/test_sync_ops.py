@@ -8,6 +8,7 @@ from grove.app import GroveApp
 from grove.git.service import GitError, GitService, ReadOnlyViolation
 from grove.widgets.branch_tree import BranchTreePanel
 from grove.widgets.confirm_modal import ConfirmModal
+from grove.widgets.outgoing_screen import OutgoingScreen
 from tests.conftest import git
 from tests.test_app import current_branch, find_node, reveal
 from tests.test_branch_ops import _wait_for, commit_file, subprocess_branches
@@ -164,6 +165,33 @@ async def test_push_refuses_detached_head(repo):
         await GitService(repo).push()
 
 
+# --- outgoing preview (Step 3) ---
+
+
+async def test_upstream_of_head_resolves_and_none(repo):
+    service = GitService(repo)
+    assert await service.upstream_of_head() is None  # no remote configured
+    make_origin(repo)
+    assert await service.upstream_of_head() == "origin/main"
+
+
+async def test_outgoing_commits_lists_unpushed_run_newest_first(repo):
+    make_origin(repo)
+    commit_file(repo, "a.txt", "a\n", "first outgoing")
+    commit_file(repo, "b.txt", "b\n", "second outgoing")
+    commits = await GitService(repo).outgoing_commits()
+    assert [c.subject for c in commits] == ["second outgoing", "first outgoing"]
+
+
+async def test_outgoing_commits_empty_without_upstream(repo):
+    commit_file(repo, "a.txt", "a\n", "work")  # no remote at all
+    assert await GitService(repo).outgoing_commits() == []
+
+
+async def test_divergence_none_without_upstream(repo):
+    assert await GitService(repo).divergence() is None
+
+
 async def test_readonly_guard_blocks_sync_commands(repo):
     service = GitService(repo)
     for args in (("push",), ("pull",), ("fetch",)):
@@ -290,9 +318,27 @@ async def test_push_confirm_flow(repo):
         await pilot.pause(0.3)
         await _focused_tree(app, pilot)
         await pilot.press("p")
-        assert await _wait_for(pilot, lambda: isinstance(app.screen, ConfirmModal))
-        await pilot.press("enter")
+        # a branch with an upstream shows the Outgoing preview, not a plain modal
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: bool(app.screen._commits))
+        assert app.screen._commits[0].subject == "new work"
+        await pilot.press("p")  # the screen itself is the confirmation
         assert await _wait_for(pilot, lambda: rev(origin, "main") == rev(repo))
+
+
+async def test_push_outgoing_cancel_does_not_push(repo):
+    origin = make_origin(repo)
+    remote_head = rev(origin, "main")
+    commit_file(repo, "n.txt", "new\n", "new work")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        await pilot.press("escape")
+        await pilot.pause(0.3)
+        assert rev(origin, "main") == remote_head  # nothing pushed
 
 
 async def test_push_publish_flow_needs_second_confirmation(repo):

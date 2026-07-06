@@ -41,8 +41,23 @@ session. If nothing deviated, write "as planned".
     yields the six tab switches + Cycle theme + Help + a confirmed Quit, filtering
     Textual's unconfirmed `Quit` out of the inherited defaults. 5 new tests in
     `tests/test_help.py`; full suite 360 green, ruff clean.
-- [ ] **Step 3 — Push preview (Outgoing screen)**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 3 — Push preview (Outgoing screen)**
+  - done: 2026-07-06 · commit/PR: branch `feat/push-outgoing-preview` (rebased onto
+    `main` after Steps 1 & 2) · notes: as planned. Git layer added read-only
+    `upstream_of_head`, `outgoing_commits` (`@{u}..HEAD` reusing existing `log` range
+    support — no new format needed), and a public `divergence` wrapper over
+    `_divergence` (returns `None` when a ref can't resolve). New
+    `OutgoingScreen(ModalScreen[bool])` modeled on `CompareScreen` (reuses
+    `modal_close`, `render_file`, `FilesTable`, `CommitDiffScreen`): commit list +
+    per-commit files + per-file diff, a behind-warning line, `p` confirms (dismiss
+    `True`) / escape cancels, `p` gated off when nothing is outgoing.
+    `BranchTreePanel.action_push` now resolves the upstream in a new `_begin_push`
+    worker → `OutgoingScreen` when an upstream exists, else the unchanged plain
+    `ConfirmModal`→publish flow; `push` itself untouched. Commit-and-Push inherits
+    it via `action_push`. Updated `test_push_confirm_flow` and
+    `test_commit_and_push_opens_push_confirmation` for the new screen; added 4
+    git-layer + 1 UI-cancel tests. Also updated the `p` push tooltip to mention the
+    preview. Full suite 364 green, ruff clean.
 - [ ] **Step 4 — Read-only conflict report**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 5 — Status badges**

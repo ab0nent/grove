@@ -741,6 +741,40 @@ class GitService:
         output = await self._run(*args, ref, "--")
         return parse_log(output)
 
+    async def upstream_of_head(self) -> str | None:
+        """Upstream tracking ref of the current branch (e.g. ``origin/main``),
+        or ``None`` when the branch has no upstream configured or HEAD is
+        detached. A pure read (``git rev-parse --abbrev-ref
+        --symbolic-full-name @{u}``) — used to decide whether the push preview
+        can be shown; ``push`` itself still owns publishing an upstream-less
+        branch."""
+        try:
+            output = await self._run(
+                "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"
+            )
+        except GitError:
+            return None
+        return output.strip() or None
+
+    async def outgoing_commits(self) -> list[Commit]:
+        """Commits on the current branch not yet on its upstream
+        (``@{u}..HEAD``), newest first — the push preview. A pure read reusing
+        ``log``; empty when there is no upstream or nothing is outgoing."""
+        if await self.upstream_of_head() is None:
+            return []
+        return await self.log("@{u}..HEAD", limit=500)
+
+    async def divergence(
+        self, local: str = "HEAD", remote: str = "@{u}"
+    ) -> tuple[int, int] | None:
+        """Public ahead/behind of *local* vs *remote* (``rev-list
+        --left-right --count``); ``None`` when either ref can't be resolved
+        (no upstream, detached HEAD). Read-only."""
+        try:
+            return await self._divergence(local, remote)
+        except GitError:
+            return None
+
     async def diff_range_files(self, base: str, target: str) -> list[FileChange]:
         """Files that differ between merge-base(base, target) and target — PR semantics."""
         output = await self._run(

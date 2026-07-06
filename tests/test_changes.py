@@ -522,7 +522,7 @@ async def test_ai_footer_keys_hidden_without_ai(repo, monkeypatch, tmp_path):
 
 
 async def test_commit_and_push_opens_push_confirmation(repo):
-    from grove.widgets.confirm_modal import ConfirmModal
+    from grove.widgets.outgoing_screen import OutgoingScreen
 
     # a bare origin so the push flow has somewhere to point
     origin = repo.parent / f"{repo.name}-origin.git"
@@ -538,14 +538,19 @@ async def test_commit_and_push_opens_push_confirmation(repo):
         commit_panel = panel.query_one(CommitPanel)
         commit_panel.set_message("commit and push")
         commit_panel.query_one("#commit-push-button", Button).press()
-        # commit lands first, then the sanctioned push confirmation appears
+        # commit lands first, then the sanctioned push confirmation appears —
+        # the Outgoing preview, since main has an upstream
         for _ in range(50):
-            if isinstance(app.screen, ConfirmModal):
+            if isinstance(app.screen, OutgoingScreen):
                 break
             await pilot.pause(0.05)
-        assert isinstance(app.screen, ConfirmModal)
+        assert isinstance(app.screen, OutgoingScreen)
         assert (await app.git.log(limit=1))[0].subject == "commit and push"
-        await pilot.press("enter")  # confirm the push
+        for _ in range(50):
+            if app.screen._commits:
+                break
+            await pilot.pause(0.05)
+        await pilot.press("p")  # the preview itself is the confirmation
         import subprocess
 
         for _ in range(50):
