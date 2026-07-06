@@ -14,7 +14,7 @@ PRIMARY = "#d97757"
 PRIMARY_MUTED = "#4a241b"
 SELECTION = PRIMARY
 SELECTION_MUTED = PRIMARY_MUTED
-BLUE = PRIMARY
+BLUE = "#60a5fa"
 CYAN = "#22d3ee"
 GREEN = "#6a9f73"
 RED = "#ef4444"
@@ -62,7 +62,7 @@ def _variables(
     scrollbar: str,
     scrollbar_hover: str,
     text_dim: str,
-    status_modified: str = PRIMARY,
+    status_modified: str = BLUE,
     status_added: str = GREEN,
     status_deleted: str = RED,
     status_renamed: str = CYAN,
@@ -193,6 +193,7 @@ GROVE_LIGHT_THEME = Theme(
         scrollbar="#d4d4d8",
         scrollbar_hover="#a1a1aa",
         text_dim="#71717a",
+        status_modified="#2563eb",
     ),
 )
 
@@ -315,9 +316,9 @@ GROVE_MATERIAL_THEME = Theme(
         scrollbar="#2b313b",
         scrollbar_hover="#4f5f7a",
         text_dim="#7e8794",
-        status_modified="#ffb86b",
+        status_modified="#89b4ff",
         status_added="#8ee9a7",
-        status_deleted="#ffb4ab",
+        status_deleted="#ff6b6b",
         status_renamed="#80d8ff",
         status_typechange="#c7b6ff",
         status_untracked="#f6d365",
