@@ -23,8 +23,11 @@ decision, a renamed method, a descoped piece). If a step's implementation diverg
 from its section below, ALSO update that section so the plan never lies to the next
 session. If nothing deviated, write "as planned".
 
-- [ ] **Step 1 — Deflake the stash test**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 1 — Deflake the stash test**
+  - done: 2026-07-06 · commit/PR: 56cfc3c (branch `fix/stash-test-flake`) · notes: as
+    planned — `if not self.is_mounted: return` after the await in both
+    `refresh_stashes` and `_show_files`; no test changes needed. Stash test files
+    passed 10/10 in a loop; full suite green.
 - [ ] **Step 2 — Help overlay + command palette**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 3 — Push preview (Outgoing screen)**
