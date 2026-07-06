@@ -18,7 +18,7 @@ from textual.widgets import DataTable, Input
 
 from grove.git.graph import GraphBuilder, GraphRow
 from grove.git.models import Commit
-from grove.git.service import GitError, GitService
+from grove.git.service import ConflictError, GitError, GitService
 from grove.ui import theme
 
 CHUNK_SIZE = 300
@@ -652,6 +652,12 @@ class CommitGraphPanel(Vertical):
     async def _mutate(self, action: Callable[[], Awaitable[None]], done: str, title: str) -> None:
         try:
             await action()
+        except ConflictError as error:
+            from grove.widgets.conflict_modal import ConflictReportModal
+
+            # the pick/revert already aborted — repo unchanged, nothing to refresh
+            self.app.push_screen(ConflictReportModal(error))
+            return
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title=title)
             return

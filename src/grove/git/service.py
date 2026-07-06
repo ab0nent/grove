@@ -72,6 +72,36 @@ class GitError(Exception):
         super().__init__(f"git {' '.join(args)} failed ({returncode}): {stderr.strip()}")
 
 
+class ConflictError(GitError):
+    """A merge-shaped operation hit a conflict and was aborted.
+
+    Grove has no conflict-resolution UI, so ``merge_branch``, ``pull``,
+    ``rebase_branch``, ``cherry_pick``, and ``revert_commit`` abort the
+    conflicting operation outright — the repo is left exactly as it was
+    before, never mid-sequence. This subclass carries the richer detail the
+    UI needs to explain what happened instead of a bare stderr toast: the
+    *operation* attempted, the branch/commit it *targeted* (empty for
+    ``pull``, which takes no argument), and the *paths* that conflicted (read
+    from ``status`` before the abort cleared them). It is purely an error
+    type — no state is left behind.
+    """
+
+    def __init__(
+        self,
+        args: tuple[str, ...],
+        returncode: int,
+        stderr: str,
+        *,
+        operation: str,
+        target: str,
+        paths: list[str],
+    ) -> None:
+        super().__init__(args, returncode, stderr)
+        self.operation = operation
+        self.target = target
+        self.paths = paths
+
+
 class GitService:
     def __init__(self, repo_path: str | Path) -> None:
         self.repo_path = Path(repo_path)
@@ -211,6 +241,16 @@ class GitService:
             )
         await self._exec("branch", "--move", old, new)
 
+    async def _conflicted_paths(self) -> list[str]:
+        """Paths currently in a conflicted (``U``) state — read *before* an
+        abort clears them, so a conflicting merge/rebase/pull/pick/revert can
+        report which files clashed. A read through ``status``; a failure here
+        degrades to an empty list so the plain ``GitError`` path is used and
+        the abort is never blocked."""
+        with contextlib.suppress(GitError):
+            return sorted(c.path for c in await self.status() if c.status == "U")
+        return []
+
     async def rebase_branch(self, onto: str) -> None:
         """Rebase the current branch onto *onto* (plain ``git rebase``) — a
         sanctioned mutation (see module docstring), and a history rewrite git
@@ -223,7 +263,8 @@ class GitService:
         (there is no branch to move). No force flags beyond that: git itself
         refuses a dirty working tree. A conflicting rebase is aborted
         outright — Grove has no conflict-resolution UI, so the repo is never
-        left mid-rebase.
+        left mid-rebase — and raises ``ConflictError`` naming the conflicting
+        files so the UI can report them.
         """
         if (await self.current_branch()).endswith("(detached)"):
             raise GitError(("rebase",), 1, "refusing to rebase a detached HEAD")
@@ -240,9 +281,15 @@ class GitService:
             )
         try:
             await self._exec("rebase", onto)
-        except GitError:
+        except GitError as error:
+            conflicted = await self._conflicted_paths()
             with contextlib.suppress(GitError):
                 await self._exec("rebase", "--abort")
+            if conflicted:
+                raise ConflictError(
+                    error.args_used, error.returncode, error.stderr,
+                    operation="rebase", target=onto, paths=conflicted,
+                ) from error
             raise
 
     async def merge_branch(self, branch: str) -> None:
@@ -256,15 +303,22 @@ class GitService:
         on). No force flags beyond that: git itself refuses when local
         changes would be clobbered. A conflicting merge is aborted outright —
         Grove has no conflict-resolution UI, so the repo is never left
-        mid-merge.
+        mid-merge — and raises ``ConflictError`` naming the conflicting files
+        so the UI can report them.
         """
         if (await self.current_branch()).endswith("(detached)"):
             raise GitError(("merge",), 1, "refusing to merge onto a detached HEAD")
         try:
             await self._exec("merge", "--no-edit", branch)
-        except GitError:
+        except GitError as error:
+            conflicted = await self._conflicted_paths()
             with contextlib.suppress(GitError):
                 await self._exec("merge", "--abort")
+            if conflicted:
+                raise ConflictError(
+                    error.args_used, error.returncode, error.stderr,
+                    operation="merge", target=branch, paths=conflicted,
+                ) from error
             raise
 
     async def pull(self) -> str:
@@ -277,7 +331,8 @@ class GitService:
         ``--no-rebase`` pins the integration to a merge regardless of
         ``pull.rebase`` config, so a conflicting pull is always aborted the
         same way (``git merge --abort``) — Grove has no conflict-resolution
-        UI, so the repo is never left mid-merge. No repository or refspec
+        UI, so the repo is never left mid-merge, raising ``ConflictError``
+        naming the conflicting files so the UI can report them. No repository or refspec
         arguments are ever passed, so git itself refuses a detached HEAD and
         a branch with no upstream, and refuses when local changes would be
         clobbered. Returns git's stdout so the caller can surface
@@ -285,9 +340,15 @@ class GitService:
         """
         try:
             return await self._exec("pull", "--no-rebase", "--no-edit")
-        except GitError:
+        except GitError as error:
+            conflicted = await self._conflicted_paths()
             with contextlib.suppress(GitError):
                 await self._exec("merge", "--abort")
+            if conflicted:
+                raise ConflictError(
+                    error.args_used, error.returncode, error.stderr,
+                    operation="pull", target="", paths=conflicted,
+                ) from error
             raise
 
     async def push(self, *, set_upstream: bool = False) -> None:
@@ -589,13 +650,21 @@ class GitService:
         Plain cherry-pick with no force flags: git itself refuses when local
         changes would be overwritten, and refuses merge commits (no ``-m`` is
         ever passed). A conflicting pick is aborted outright — Grove has no
-        conflict-resolution UI, so the repo must never be left mid-sequence.
+        conflict-resolution UI, so the repo must never be left mid-sequence —
+        and raises ``ConflictError`` naming the conflicting files so the UI
+        can report them.
         """
         try:
             await self._exec("cherry-pick", sha)
-        except GitError:
+        except GitError as error:
+            conflicted = await self._conflicted_paths()
             with contextlib.suppress(GitError):
                 await self._exec("cherry-pick", "--abort")
+            if conflicted:
+                raise ConflictError(
+                    error.args_used, error.returncode, error.stderr,
+                    operation="cherry-pick", target=sha[:8], paths=conflicted,
+                ) from error
             raise
 
     async def revert_commit(self, sha: str) -> None:
@@ -604,13 +673,20 @@ class GitService:
 
         Creates history without rewriting any; git refuses merge commits (no
         ``-m``) and clobbering local changes. A conflicting revert is aborted
-        outright, like ``cherry_pick``.
+        outright, like ``cherry_pick``, raising ``ConflictError`` naming the
+        conflicting files so the UI can report them.
         """
         try:
             await self._exec("revert", "--no-edit", sha)
-        except GitError:
+        except GitError as error:
+            conflicted = await self._conflicted_paths()
             with contextlib.suppress(GitError):
                 await self._exec("revert", "--abort")
+            if conflicted:
+                raise ConflictError(
+                    error.args_used, error.returncode, error.stderr,
+                    operation="revert", target=sha[:8], paths=conflicted,
+                ) from error
             raise
 
     async def undo_commit(self, sha: str) -> None:

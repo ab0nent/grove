@@ -42,7 +42,8 @@ branch, and all of them refuse commits that are already on a remote branch
 divergence); undo and squash refuse merge commits
 too. A conflicting
 cherry-pick, revert, rebase, merge, or pull is aborted outright, so the repo is never
-left mid-sequence. Pushing likewise never forces: git refuses a non-fast-forward, so
+left mid-sequence — and Grove then shows a read-only report naming the conflicting
+files and the exact terminal commands to redo the operation by hand. Pushing likewise never forces: git refuses a non-fast-forward, so
 remote history can't be rewritten from Grove. The one push that removes anything is
 `delete_remote_branch` (`git push <remote> --delete <branch>`), which can only ever
 delete a single branch whose remote-tracking ref exists — never overwrite or publish.
@@ -211,13 +212,13 @@ still no force push, and this is the only push that can ever remove anything);
 `r` rebases the current branch onto the selected local or remote branch
 after a confirmation prompt (refused if any commit that would be rewritten is
 already on a remote; a conflicting rebase is aborted outright rather than leaving
-the repo mid-rebase); `shift+m` merges the selected local or remote branch into the
+the repo mid-rebase, then reported); `shift+m` merges the selected local or remote branch into the
 current branch after a confirmation prompt (`git merge --no-edit` — fast-forwards
 when possible; a conflicting merge is aborted outright rather than leaving the repo
-mid-merge);
+mid-merge, then reported);
 `u` pulls the current branch from its upstream after a confirmation prompt
 (`git pull --no-rebase` — fetch plus merge, whatever `pull.rebase` says, so a
-conflicting pull is aborted outright like a merge); `p` pushes the current branch to
+conflicting pull is aborted outright like a merge, then reported); `p` pushes the current branch to
 its upstream after a JetBrains-style Outgoing preview — a modal listing the commits
 about to be pushed (`@{u}..HEAD`), each commit's changed files, and per-file diffs
 (`enter`/`d` on a file), with the branch behind its upstream warned (git would refuse
@@ -283,7 +284,7 @@ commit and checks it out (JetBrains' "New Branch from here…" — the same name
 and `git switch --create` as the branch tree's `n`), `p` cherry-picks the selected commit
 onto the current branch and `r` reverts it with a new inverse commit (both ask for
 confirmation first and refuse merge commits; a conflicting pick/revert is aborted
-rather than leaving the repo mid-sequence). The remaining keys rewrite history and therefore only work on unpushed
+rather than leaving the repo mid-sequence, then reported). The remaining keys rewrite history and therefore only work on unpushed
 commits of the current branch: `z` undoes the HEAD commit after a confirmation prompt
 (its changes return to Local Changes as uncommitted edits — nothing is lost), `e`
 edits the HEAD commit's message in a multi-line editor (`ctrl+s` saves), `t` changes

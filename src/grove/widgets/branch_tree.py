@@ -15,7 +15,7 @@ from textual.timer import Timer
 from textual.widgets import Input, Tree
 
 from grove.git.models import Ref
-from grove.git.service import GitError, GitService
+from grove.git.service import ConflictError, GitError, GitService
 from grove.ui import theme
 
 # seconds the cursor must rest on a ref before the graph previews its history —
@@ -624,6 +624,9 @@ class BranchTreePanel(Vertical):
     async def _pull(self, branch: str) -> None:
         try:
             output = await self.git.pull()
+        except ConflictError as error:
+            self._report_conflict(error)
+            return
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="pull")
             return
@@ -729,6 +732,9 @@ class BranchTreePanel(Vertical):
     ) -> None:
         try:
             await action()
+        except ConflictError as error:
+            self._report_conflict(error)
+            return
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title=title)
             return
@@ -736,3 +742,10 @@ class BranchTreePanel(Vertical):
         if on_success is not None:
             on_success()
         self.app.refresh_all()  # refs (and possibly HEAD) changed: reload everything now
+
+    def _report_conflict(self, error: ConflictError) -> None:
+        """Show the read-only conflict report; the operation already aborted,
+        so the repo is unchanged and nothing needs refreshing."""
+        from grove.widgets.conflict_modal import ConflictReportModal
+
+        self.app.push_screen(ConflictReportModal(error))

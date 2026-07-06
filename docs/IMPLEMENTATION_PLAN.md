@@ -58,8 +58,22 @@ session. If nothing deviated, write "as planned".
     `test_commit_and_push_opens_push_confirmation` for the new screen; added 4
     git-layer + 1 UI-cancel tests. Also updated the `p` push tooltip to mention the
     preview. Full suite 364 green, ruff clean.
-- [ ] **Step 4 — Read-only conflict report**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 4 — Read-only conflict report**
+  - done: 2026-07-06 · commit/PR: branch `feat/conflict-report` · notes: mostly as
+    planned. `ConflictError(GitError)` carries `operation`, `paths`, **and a `target`**
+    (deviation — the plan listed only `operation`/`paths`): the git-layer method knows
+    the branch/commit involved, so setting `target` there lets `ConflictReportModal`
+    build the manual recipe with real values without threading it through the generic
+    `_mutate`. A shared `GitService._conflicted_paths` helper reads the `U` paths
+    (under `suppress(GitError)`) before the abort. New `ConflictReportModal(ModalScreen[None])`
+    reuses `modal_close()` from `compare_screen` and renders a single `Static` (Text)
+    with the conflicting files + a per-operation manual-command recipe (`_MANUAL` table)
+    + a Terminal-tab hint. Call sites: `branch_tree.py` `_pull`/`_mutate` (via a shared
+    `_report_conflict` helper) and `commit_graph.py` `_mutate` catch `ConflictError`
+    before `GitError`. Existing `pytest.raises(GitError)` conflict tests still pass
+    (ConflictError is a GitError subclass). 7 new tests in `tests/test_conflicts.py`
+    (5 git-layer per-op + 1 non-conflict-stays-plain-GitError + 1 UI). Full suite 372
+    green, ruff clean.
 - [ ] **Step 5 — Status badges**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 6 — Hunk-level commit**
@@ -315,8 +329,10 @@ builds on.
 `tests/test_conflicts.py` (new).
 
 **Implementation.**
-- **Git layer.** Add `class ConflictError(GitError)` carrying `operation: str` and
-  `paths: list[str]`. In each of `rebase_branch` (service.py:214), `merge_branch`
+- **Git layer.** Add `class ConflictError(GitError)` carrying `operation: str`,
+  `paths: list[str]`, **and `target: str`** (implemented — the branch/commit the
+  operation targeted, empty for `pull`; set in the git layer so the modal can build
+  the manual recipe with real values). In each of `rebase_branch` (service.py:214), `merge_branch`
   (:248), `pull` (:270), `cherry_pick` (:585), `revert_commit` (:601), the current
   `except GitError:` block aborts and re-raises. Change it to:
   1. read `conflicted = [c.path for c in await self.status() if c.status == "U"]`
