@@ -900,6 +900,16 @@ class GitService:
 
         Used by auto-refresh to decide whether anything needs reloading.
         """
+        repo_state, worktree_state, _, _ = await self.fingerprint_counts()
+        return repo_state, worktree_state
+
+    async def fingerprint_counts(self) -> tuple[str, str, int, int]:
+        """Like :meth:`fingerprint`, but also returns the dirty-file count and
+        the stash count, parsed from the very same ``status``/``stash list``
+        output the fingerprint already fetches — so the tab-label badges cost
+        no extra git process. Dirty count uses :func:`parse_status` (matching
+        exactly what the Local Changes list shows, generated-file filtering
+        included); stash count is one line per stashed changeset."""
         refs = await self._run(
             "for-each-ref", f"--format={REFS_FORMAT}", "refs/heads", "refs/remotes", "refs/tags"
         )
@@ -909,7 +919,7 @@ class GitService:
             head = ""  # repo without commits yet
         status = await self._run("status", "--porcelain=v2", "-z", "--untracked-files=all")
         stashes = await self._run("stash", "list", "--format=%H")
-        return head + refs, status + stashes
+        return head + refs, status + stashes, len(parse_status(status)), len(stashes.split())
 
     async def file_history(self, path: str, *, limit: int = 500) -> list[Commit]:
         output = await self._run(

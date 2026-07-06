@@ -187,6 +187,15 @@ interaction. While your focus is inside a Terminal shell the poll pauses (no git
 pane is on screen, and the fingerprint walks the whole working tree); the first
 tick after you leave the shell catches up.
 
+The same poll drives ambient status badges, so you can read repo state without
+switching tabs: the Local Changes tab label carries the uncommitted-file count
+(`1 Local Changes (3)`), the Stash tab label the stash count (`5 Stash (2)`) —
+both omitted when zero — and a dimmed strip beside the `✕ quit` corner shows the
+current branch and how far it is ahead (`↑`) or behind (`↓`) its upstream
+(`main ↑2 ↓1`), or `detached` on a detached HEAD. The counts come free with the
+fingerprint the poll already fetches; only the ahead/behind reads one extra cheap
+`rev-list` when the branch or HEAD moves.
+
 Search accepts free text (case-insensitive subject match), a commit hash (6–40 hex
 chars), `author:name`, or `code:string` — pickaxe search (`git log -S`) for the
 commits that introduced or removed a string. The filter applies as you type

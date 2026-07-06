@@ -12,6 +12,7 @@ from pathlib import Path
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Horizontal
 from textual.content import Content
 from textual.widgets import Static, TabbedContent, TabPane
 
@@ -63,9 +64,14 @@ class GroveApp(App):
         padding: 0;
         background: $background;
     }
-    #quit-corner {
+    #corner-controls {
         layer: overlay;
         dock: right;
+        width: auto;
+        height: 1;
+        background: $background;
+    }
+    #quit-corner {
         width: auto;
         height: 1;
         color: $text-muted;
@@ -73,6 +79,13 @@ class GroveApp(App):
     }
     #quit-corner:hover {
         color: $text;
+    }
+    #repo-status {
+        width: auto;
+        height: 1;
+        padding: 0 1;
+        color: $text-muted;
+        background: $background;
     }
     BranchTreePanel {
         width: 24%;
@@ -409,6 +422,10 @@ class GroveApp(App):
         self.sub_title = str(repo_path)
         self._repo_state: str | None = None
         self._worktree_state: str | None = None
+        # ambient status-badge state (tab labels + right-docked strip), refreshed
+        # by the poll: current branch name and ahead/behind vs upstream
+        self._branch: str | None = None
+        self._divergence: tuple[int, int] | None = None
         # AI (Ollama) integration — opt-in, gated on a passing health check
         self.config = GroveConfig.load()
         self.theme = self._valid_theme(self.config.theme)
@@ -423,6 +440,8 @@ class GroveApp(App):
         self.set_interval(self.POLL_INTERVAL, self._poll)
         # land on the Log tab with the commit graph focused
         self.action_show_tab("tab-log")
+        # show the status badges immediately — the first poll is 3s away
+        self._refresh_badges()
         if self.config.ai_enabled:
             self.refresh_ai_health()
 
@@ -442,7 +461,7 @@ class GroveApp(App):
             # first tick after focus leaves the shell catches up
             return
         try:
-            repo_state, worktree_state = await self.git.fingerprint()
+            repo_state, worktree_state, dirty, stashes = await self.git.fingerprint_counts()
         except GitError:
             return
         first_poll = self._repo_state is None
@@ -467,6 +486,67 @@ class GroveApp(App):
             # reload preserves expansion, and clean editor buffers follow
             # files rewritten on disk (a rollback, a checkout)
             self.query_one(ExplorerView).refresh_tree()
+
+        # status badges: the branch and ahead/behind only change with repo
+        # state, so re-read that single cheap divergence only then (or on the
+        # baseline poll); the dirty/stash counts come free with the fingerprint
+        if first_poll or repo_changed:
+            self._branch = await self.git.current_branch()
+            self._divergence = await self.git.divergence()
+        self._update_badges(dirty, stashes)
+
+    @work(exclusive=True, group="badges")
+    async def _refresh_badges(self) -> None:
+        """Recompute every status badge from scratch — used on mount and after
+        the whole-app reload (``refresh_all``), where the poll's cached counts
+        aren't at hand. The poll itself updates badges inline."""
+        try:
+            _, _, dirty, stashes = await self.git.fingerprint_counts()
+            self._branch = await self.git.current_branch()
+            self._divergence = await self.git.divergence()
+        except GitError:
+            return
+        if not self.is_mounted:
+            return
+        self._update_badges(dirty, stashes)
+
+    def _update_badges(self, dirty: int, stashes: int) -> None:
+        """Write the dirty-file count onto the Local Changes tab, the stash count
+        onto the Stash tab (both omitted when zero), and refresh the branch strip."""
+        from textual.css.query import NoMatches
+
+        try:
+            tabs = self.query_one(TabbedContent)
+        except NoMatches:
+            return  # torn down mid-poll
+        local = f"Local Changes ({dirty})" if dirty else "Local Changes"
+        stash = f"Stash ({stashes})" if stashes else "Stash"
+        tabs.get_tab("tab-local-changes").label = self._tab_title("1", local)
+        tabs.get_tab("tab-stash").label = self._tab_title("5", stash)
+        self._update_status_strip()
+
+    def _update_status_strip(self) -> None:
+        """Right-docked ambient strip: ``<branch> ↑ahead ↓behind`` (arrows only
+        when non-zero, brighter than the muted branch), or ``detached`` on a
+        detached HEAD. Reads the cached branch/divergence the poll refreshes."""
+        from textual.css.query import NoMatches
+
+        try:
+            strip = self.query_one("#repo-status", Static)
+        except NoMatches:
+            return
+        branch = self._branch or ""
+        if branch.endswith("(detached)"):
+            content = Content.from_markup("[$text-muted]detached[/] ")
+        else:
+            parts = [f"[$text-muted]{branch}[/]"] if branch else []
+            ahead, behind = self._divergence or (0, 0)
+            if ahead:
+                parts.append(f"[$success]↑{ahead}[/]")
+            if behind:
+                parts.append(f"[$warning]↓{behind}[/]")
+            content = Content.from_markup(" ".join(parts) + " ")
+        strip.update(content)
 
     @staticmethod
     def _tab_title(number: str, name: str) -> Content:
@@ -495,10 +575,20 @@ class GroveApp(App):
             with TabPane(self._tab_title("6", "AI"), id="tab-ai"):
                 yield AIView()
         # overlay layer: sits on the empty right end of the tab bar row without
-        # taking layout space; same link-action pattern as the modal ✕ close controls
+        # taking layout space; same link-action pattern as the modal ✕ close
+        # controls. The two controls share one right-docked row so they lay out
+        # side by side (status strip left, ✕ quit corner right) — docking each
+        # to the right edge independently would overlap them on the overlay layer.
         quit_corner = Static("[@click=app.confirm_quit]✕ quit[/] ", id="quit-corner")
         quit_corner.tooltip = "Quit Grove (asks to confirm)"
-        yield quit_corner
+        status_strip = Static("", id="repo-status")
+        status_strip.tooltip = (
+            "Current branch and how far it is ahead of (↑) or behind (↓) its "
+            "upstream; updates every few seconds."
+        )
+        with Horizontal(id="corner-controls"):
+            yield status_strip
+            yield quit_corner
         yield GroveFooter()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
@@ -668,6 +758,7 @@ class GroveApp(App):
         graph.set_ref(graph._ref)
         self.query_one(ChangesView).refresh_status()
         self.query_one(StashView).refresh_stashes()
+        self._refresh_badges()
 
     # ---- AI (Ollama) integration -------------------------------------------------
 

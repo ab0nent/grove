@@ -74,8 +74,22 @@ session. If nothing deviated, write "as planned".
     (ConflictError is a GitError subclass). 7 new tests in `tests/test_conflicts.py`
     (5 git-layer per-op + 1 non-conflict-stays-plain-GitError + 1 UI). Full suite 372
     green, ruff clean.
-- [ ] **Step 5 — Status badges**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 5 — Status badges**
+  - done: 2026-07-06 · commit/PR: branch `feat/status-badges` · notes: as planned.
+    Git layer added `fingerprint_counts()` returning `(repo_state, worktree_state,
+    dirty, stashes)` — `dirty` via the existing `parse_status` (matching the Local
+    Changes list's generated-file filtering), `stashes` a line count — and
+    `fingerprint()` is now its tuple-only wrapper (the git-layer test keeps using it).
+    `_poll_check` reads counts inline and calls `_update_badges`; branch name
+    (`current_branch`) + ahead/behind (`divergence`) re-read only on baseline/repo
+    changes, cached on the app. `_refresh_badges` worker covers mount + `refresh_all`.
+    Tab labels rewritten via `get_tab(...).label = _tab_title(...)`. **Deviation:** the
+    `#repo-status` strip and the existing `✕ quit` corner share one `dock: right`
+    overlay `#corner-controls` Horizontal — docking each independently overlapped them
+    on the overlay layer (the far-right pin), which broke the quit-corner click test;
+    the container lays them out side by side. 5 new tests in `tests/test_badges.py`
+    (1 git-layer counts + dirty/stash label + ahead strip + detached). Full suite 377
+    green, ruff clean.
 - [ ] **Step 6 — Hunk-level commit**
   - [ ] 6a — git layer (`hunk_patch`, `commit_hunks`) · done: — · commit/PR: — · notes: —
   - [ ] 6b — UI (hunk marks in DiffPanel, commit wiring) · done: — · commit/PR: — · notes: —
