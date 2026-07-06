@@ -106,15 +106,25 @@ class GitService:
             raise GitError(args, proc.returncode or -1, stderr.decode(errors="replace"))
         return stdout.decode(errors="replace")
 
-    async def switch_branch(self, branch: str) -> None:
+    async def switch_branch(self, branch: str, *, guess: bool = False) -> None:
         """Check out *branch* — a sanctioned mutation (see module docstring).
 
         Deliberately bypasses the read-only allowlist (via ``_exec``): every
         other operation stays read-only, and this one uses plain ``git switch``
         with no force flags, so git itself refuses to clobber uncommitted
         changes that would conflict.
+
+        With *guess* (the branches tree checking out a remote branch by its
+        short name, JetBrains-style) ``--guess`` lets git create a local
+        branch tracking the remote one when no local branch of that name
+        exists — creating a branch destroys nothing, an existing local of
+        that name is simply checked out, and a name that matches several
+        remotes is refused as ambiguous rather than picked. Without it,
+        ``--no-guess`` pins the plain checkout to existing local branches.
+        Both flags are passed explicitly so the behavior never depends on
+        the user's ``checkout.guess`` config.
         """
-        await self._exec("switch", branch)
+        await self._exec("switch", "--guess" if guess else "--no-guess", branch)
 
     async def create_branch(self, name: str, start_point: str | None = None) -> None:
         """Create branch *name* at *start_point* (HEAD when omitted) and check

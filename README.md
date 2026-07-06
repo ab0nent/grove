@@ -151,8 +151,8 @@ an untracked file is targeted, *Untrack* only for a newly added one, *Rollback*
 only for tracked changes, and *Annotate* never for a file with no blame to
 show (with no changes at all, the diff/annotate/summarize keys disappear
 entirely); on the branch tree *Rename*/*Delete* offer themselves for local
-branches only, *Checkout* only for one that isn't checked out, *Rebase*/*Merge*
-never for tags or the current branch; in the commit graph *Undo*/*Edit
+branches only, *Checkout* for any branch that isn't checked out (never tags),
+*Rebase*/*Merge* never for tags or the current branch; in the commit graph *Undo*/*Edit
 msg*/*Date* appear only with the HEAD commit selected, *Cherry-pick*/*Revert*
 never on a merge, and *Squash* only when the selected run actually ends at
 HEAD; the Stash keys hide with no stash selected. While you type in a search or
@@ -184,9 +184,12 @@ commits that introduced or removed a string. The filter applies as you type
 clears it.
 
 Branch management in the tree: `Enter` (or a double click) on a local branch checks
-it out (`git switch` — fails safely if uncommitted changes conflict; remote branches
-and tags are not checkout-able; moving the cursor only previews a ref's history,
-never checks anything out); `n` creates a branch from the selected ref (or from HEAD
+it out (`git switch` — fails safely if uncommitted changes conflict), and on a
+remote branch checks out its local counterpart, creating it as a tracking branch
+when it doesn't exist yet (`git switch --guess`, JetBrains-style — an existing
+local of that name is checked out as-is, and a name that exists on several
+remotes is refused as ambiguous; tags are not checkout-able; moving the cursor
+only previews a ref's history, never checks anything out); `n` creates a branch from the selected ref (or from HEAD
 when the HEAD row is selected) and checks it out, prompting for a name; `m` renames
 a local branch (the prompt is prefilled with the old name); `x` deletes a local
 branch after a confirmation prompt (`git branch -d` — when the branch is not fully

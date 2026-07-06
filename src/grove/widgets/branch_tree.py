@@ -63,7 +63,8 @@ class BranchTreePanel(Vertical):
     # Input — check_action gates it to the tree.
     BINDINGS = [
         Binding("enter", "checkout", "Checkout", priority=True,
-                tooltip="Check out the highlighted local branch (git switch) — "
+                tooltip="Check out the highlighted branch (git switch) — a remote "
+                "branch gets a local branch tracking it, created if needed; "
                 "double click does the same; just moving the cursor previews "
                 "a ref's history without checking anything out"),
         Binding("d", "compare", "Compare with HEAD",
@@ -109,10 +110,11 @@ class BranchTreePanel(Vertical):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """The branch keys follow the selected node (JetBrains-style): rename
-        and delete offer themselves for local branches only, compare for any
-        ref but the HEAD row, rebase/merge for other branches, pull/push only
-        on a checked-out branch. The highlight handler and _rebuild call
-        refresh_bindings() so the footer tracks the cursor."""
+        and delete offer themselves for local branches only, checkout for any
+        non-current branch (a remote one gets a local tracking branch),
+        compare for any ref but the HEAD row, rebase/merge for other branches,
+        pull/push only on a checked-out branch. The highlight handler and
+        _rebuild call refresh_bindings() so the footer tracks the cursor."""
         try:
             tree = self.query_one(Tree)
             filter_input = self.query_one("#branch-filter", Input)
@@ -132,7 +134,7 @@ class BranchTreePanel(Vertical):
                 # which toggles the section or folder
                 return None
             ref = self._selected_ref()
-            return (ref is not None and ref.kind == "local" and not ref.is_head) or None
+            return (ref is not None and ref.kind != "tag" and not ref.is_head) or None
         ref = self._selected_ref()
         if action == "compare":
             node = tree.cursor_node
@@ -328,22 +330,33 @@ class BranchTreePanel(Vertical):
         if ref is None:
             self.notify("Select a branch to check out", timeout=3)
             return
-        if ref.kind != "local":
-            self.notify("Checkout is only supported for local branches", timeout=3)
+        if ref.kind == "tag":
+            self.notify("Checkout is not supported for tags", timeout=3)
             return
         if ref.is_head:
             self.notify(f"Already on {ref.name}", timeout=2)
             return
+        if ref.kind == "remote":
+            # JetBrains-style: checking out origin/foo means the local branch
+            # foo — created tracking origin/foo when it doesn't exist yet
+            # (git switch --guess), checked out as-is when it does
+            local = ref.name.split("/", 1)[1]
+            exists = any(r.kind == "local" and r.name == local for r in self._refs)
+            self._checkout(local, from_remote=None if exists else ref.name)
+            return
         self._checkout(ref.name)
 
     @work(exclusive=True, group="checkout")
-    async def _checkout(self, branch: str) -> None:
+    async def _checkout(self, branch: str, *, from_remote: str | None = None) -> None:
         try:
-            await self.git.switch_branch(branch)
+            await self.git.switch_branch(branch, guess=from_remote is not None)
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="checkout")
             return
-        self.notify(f"Checked out {branch}", timeout=3)
+        if from_remote is not None:
+            self.notify(f"Created {branch} tracking {from_remote}", timeout=3)
+        else:
+            self.notify(f"Checked out {branch}", timeout=3)
         self.app.refresh_all()  # HEAD moved: reload branches, log, and local changes now
 
     def action_compare(self) -> None:

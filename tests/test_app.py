@@ -150,7 +150,7 @@ async def test_enter_on_section_toggles_instead_of_checking_out(repo):
         assert current_branch(repo) == "main"
 
 
-async def test_checkout_rejects_remote_and_head_nodes(repo):
+async def test_checkout_rejects_tag_and_head_nodes(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         table = app.query_one(CommitGraphPanel).query_one(DataTable)

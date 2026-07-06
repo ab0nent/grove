@@ -9,7 +9,7 @@ from grove.git.service import GitError, GitService, ReadOnlyViolation
 from grove.widgets.branch_tree import BranchTreePanel
 from grove.widgets.confirm_modal import ConfirmModal
 from tests.conftest import git
-from tests.test_app import find_node
+from tests.test_app import current_branch, find_node, reveal
 from tests.test_branch_ops import _wait_for, commit_file
 
 
@@ -23,6 +23,16 @@ def make_origin(repo):
     git(repo, "config", "push.autoSetupRemote", "false")
     git(repo, "push", "--set-upstream", "origin", "main")
     return origin
+
+
+def publish_remote_only_branch(repo, name="topic"):
+    """Push *name* to origin, then delete it locally so only the
+    remote-tracking ref ``origin/<name>`` remains."""
+    git(repo, "checkout", "-b", name)
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    git(repo, "push", "origin", name)
+    git(repo, "checkout", "main")
+    git(repo, "branch", "-D", name)
 
 
 def rev(path, ref="HEAD"):
@@ -161,6 +171,45 @@ async def test_readonly_guard_blocks_sync_commands(repo):
             await service._run(*args)
 
 
+# --- checkout of a remote branch (switch --guess) ---
+
+
+async def test_switch_guess_creates_local_tracking_branch(repo):
+    make_origin(repo)
+    publish_remote_only_branch(repo)
+    service = GitService(repo)
+    await service.switch_branch("topic", guess=True)
+    assert await service.current_branch() == "topic"
+    topic = next(r for r in await service.refs() if r.kind == "local" and r.name == "topic")
+    assert topic.upstream == "origin/topic"
+    assert (repo / "t.txt").read_text() == "topic\n"
+
+
+async def test_switch_without_guess_refuses_remote_only_name(repo):
+    make_origin(repo)
+    publish_remote_only_branch(repo)
+    service = GitService(repo)
+    with pytest.raises(GitError):
+        await service.switch_branch("topic")  # --no-guess: never creates a branch
+    assert await service.current_branch() == "main"
+    assert not any(r.kind == "local" and r.name == "topic" for r in await service.refs())
+
+
+async def test_switch_guess_refuses_name_matching_multiple_remotes(repo):
+    make_origin(repo)
+    second = repo.parent / f"{repo.name}-second.git"
+    git(repo, "init", "--bare", str(second))
+    git(repo, "remote", "add", "second", str(second))
+    publish_remote_only_branch(repo)
+    # the same branch on a second remote makes the short name ambiguous
+    git(repo, "push", "second", "refs/remotes/origin/topic:refs/heads/topic")
+    git(repo, "fetch", "second")
+    service = GitService(repo)
+    with pytest.raises(GitError):
+        await service.switch_branch("topic", guess=True)
+    assert await service.current_branch() == "main"
+
+
 # --- fetch --prune ---
 
 
@@ -265,6 +314,44 @@ async def test_push_publish_flow_needs_second_confirmation(repo):
         )
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: rev(origin, "topic") == rev(repo))
+
+
+async def test_checkout_remote_branch_creates_local_tracking(repo):
+    make_origin(repo)
+    publish_remote_only_branch(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        tree = await _focused_tree(app, pilot)
+        assert await _wait_for(pilot, lambda: find_node(tree.root, "origin/topic") is not None)
+        await reveal(pilot, tree, find_node(tree.root, "origin/topic"))
+        panel = app.query_one(BranchTreePanel)
+        assert panel.check_action("checkout", ()) is True  # enter offers itself
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: current_branch(repo) == "topic")
+        upstream = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "@{upstream}"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        assert upstream == "origin/topic"
+
+
+async def test_checkout_remote_branch_with_existing_local_checks_it_out(repo):
+    make_origin(repo)
+    git(repo, "push", "origin", "feature/x")  # local feature/x already exists
+    local_sha = rev(repo, "feature/x")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        tree = await _focused_tree(app, pilot)
+        assert await _wait_for(
+            pilot, lambda: find_node(tree.root, "origin/feature/x") is not None
+        )
+        await reveal(pilot, tree, find_node(tree.root, "origin/feature/x"))
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: current_branch(repo) == "feature/x")
+        assert rev(repo) == local_sha  # the existing local branch, not a new one
 
 
 async def test_fetch_confirm_flow_invokes_prune(repo):
