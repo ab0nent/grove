@@ -74,6 +74,8 @@ class StashView(Horizontal):
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
             return
+        if not self.is_mounted:
+            return  # view torn down while git ran; the widgets below are gone
         self._stashes = stashes
         table = self.query_one("#stash-list", DataTable)
         table.clear()
@@ -105,6 +107,8 @@ class StashView(Horizontal):
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git stash")
             return
+        if not self.is_mounted:
+            return  # view torn down while git ran; the widgets below are gone
         if self._current is not entry:
             return  # cursor moved on while loading
         self._files = files
