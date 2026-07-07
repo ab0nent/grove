@@ -159,7 +159,9 @@ file and the marks, so e.g. *Add to VCS* / *Ignore* / *Delete* appear only when
 an untracked file is targeted, *Untrack* only for a newly added one, *Rollback*
 only for tracked changes, and *Annotate* never for a file with no blame to
 show (with no changes at all, the diff/annotate/summarize keys disappear
-entirely); on the branch tree *Rename* offers itself for local branches only,
+entirely) — and on a changelist header row the file keys give way to the
+changelist keys (*Rename*/*Delete*/*Set active*/*Move to list*); on the branch
+tree *Rename* offers itself for local branches only,
 *Delete* for local non-current and remote branches,
 *Checkout* for any branch that isn't checked out (never tags),
 *Rebase*/*Merge* never for tags or the current branch; in the commit graph *Undo*/*Edit
@@ -260,6 +262,21 @@ uncommitted changes to tracked files (`git restore` to HEAD, JetBrains "Rollback
 after a confirmation prompt — a rename is fully reverted (original restored, renamed
 copy removed). Tracked content is never deleted, and files git already tracks can't
 be re-added.
+
+Changelists (JetBrains-style named work buckets) group the changed files, and are
+**pure Grove state** — assigning a file to a bucket never runs a git command, so
+`git status` is byte-identical before and after. `n` creates a new changelist, `v`
+moves the selected file into another one (a small picker, with "New changelist…"
+to create-and-move in one step). Once there is more than one bucket, each shows as
+a header row above its files with a file count and an `(active)` tag; on a header,
+`enter` makes that bucket active (unassigned files fall into it), `m` renames it,
+`x` deletes it (its files fall back to the active bucket — nothing on disk is
+touched), and `space` marks or unmarks the whole group at once. With a single
+changelist there are no headers — the file list looks exactly as before. Marks
+stay the commit mechanism: a changelist only groups and lets you mark a bucket in
+one keystroke; the commit still takes exactly the marked files. Assignments persist
+per repo in a small state file under `$XDG_CONFIG_HOME/grove/state/` (never inside
+the repo), and a file that leaves the working tree drops its bucket membership.
 
 Commit: whenever there are changes, a commit section appears below the file list —
 a message editor with Commit and Commit and Push buttons (and a Generate button

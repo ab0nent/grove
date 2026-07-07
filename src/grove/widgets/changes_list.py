@@ -17,6 +17,7 @@ from textual.widgets import DataTable, Static
 
 from grove.git.models import WorkingChange
 from grove.git.service import GitError, GitService
+from grove.state import GroveState
 from grove.ui import theme
 from grove.widgets.ai_progress import AIProgress
 from grove.widgets.ai_summary_card import AISummaryCard
@@ -105,9 +106,23 @@ def render_change(
 class ChangesListPanel(Vertical):
     BINDINGS = [
         Binding("space", "toggle_select", "Select",
-                tooltip="Mark or unmark the file — a commit takes exactly the marked files"),
+                tooltip="Mark or unmark the file (or a whole changelist on a header) "
+                "— a commit takes exactly the marked files"),
         Binding("c", "commit", "Commit",
                 tooltip="Focus the commit message editor below the file list"),
+        Binding("n", "new_changelist", "New list",
+                tooltip="Create a new changelist — a local-only bucket for grouping "
+                "changed files (no git mutation)"),
+        Binding("v", "move_to_changelist", "Move to list",
+                tooltip="Move the selected file into another changelist (local-only "
+                "grouping; the commit still takes marked files)"),
+        Binding("m", "rename_changelist", "Rename list",
+                tooltip="Rename the selected changelist"),
+        # priority: beat the DataTable's own hidden enter (select_cursor) on a
+        # header row; gated off on file rows so enter falls back to the table
+        Binding("enter", "set_active_changelist", "Set active", priority=True,
+                tooltip="Make the selected changelist the active one — unassigned "
+                "changed files fall into it"),
         Binding("s", "stash", "Stash",
                 tooltip="Stash all local changes (asks for an optional message)"),
         Binding("t", "track", "Add to VCS",
@@ -117,7 +132,8 @@ class ChangesListPanel(Vertical):
         Binding("i", "ignore", "Ignore",
                 tooltip="Add the selected untracked file to the repo's .gitignore"),
         Binding("x", "delete", "Delete",
-                tooltip="Delete the selected untracked file from disk (asks to confirm)"),
+                tooltip="Delete the selected untracked file from disk, or delete the "
+                "selected changelist (asks to confirm)"),
         Binding("z", "rollback", "Rollback",
                 tooltip="Discard the file's uncommitted changes, restoring HEAD (asks to confirm)"),
         Binding("h", "file_history", "History",
@@ -139,10 +155,19 @@ class ChangesListPanel(Vertical):
             self.branch = branch
             super().__init__()
 
+    # row-key prefix for a changelist header row; a null byte can't appear in a
+    # path, so header keys never collide with file (path) keys
+    _HEADER_PREFIX = "\x00cl\x00"
+
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
         self._changes: list[WorkingChange] = []
+        # local-only changelists (grouping over the mark model); loaded on mount
+        self._state = GroveState()
+        # the current display order of the DataTable's rows, each ("header",
+        # name) or ("file", path) — headers appear only with >1 changelist
+        self._rows: list[tuple[str, str]] = []
         self._selected: set[str] = set()
         # paths the user explicitly unmarked — tracked files are marked by
         # default (JetBrains-style), so refreshes must not re-mark these
@@ -172,6 +197,7 @@ class ChangesListPanel(Vertical):
 
     def on_mount(self) -> None:
         self.border_title = "Changes"
+        self._state = GroveState.load(self.git.repo_path)
         self.app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         self.query_one(DataTable).add_column("file", key="file")
         self.refresh_status()
@@ -188,10 +214,113 @@ class ChangesListPanel(Vertical):
             partial=bool(self._hunk_marks.get(change.path)),
         )
 
+    def _change_for(self, path: str) -> WorkingChange | None:
+        return next((c for c in self._changes if c.path == path), None)
+
+    def _group_paths(self, name: str) -> list[str]:
+        """Paths of currently-changed files that fall into a changelist."""
+        return [c.path for c in self._changes if self._state.list_of(c.path) == name]
+
+    def _header_text(self, name: str, group_paths: list[str]) -> Text:
+        """A changelist header row: a group mark (● all files marked, ◐ some),
+        the name, its file count, and an (active) tag."""
+        primary = theme.primary_style(self.app.current_theme)
+        total = len(group_paths)
+        marked = sum(1 for path in group_paths if path in self._selected)
+        symbol = "● " if total and marked == total else "◐ " if marked else "  "
+        text = Text(symbol, style=primary)
+        text.append(name, style="bold")
+        text.append(f"  ({total})", style="dim")
+        if name == self._state.active_changelist:
+            text.append("  (active)", style=primary)
+        return text
+
     def _render_rows(self) -> None:
+        """Repaint every existing row in place (theme change) without rebuilding."""
         table = self.query_one(DataTable)
-        for change in self._changes:
-            table.update_cell(change.path, "file", self._row_text(change))
+        for kind, value in self._rows:
+            if kind == "header":
+                table.update_cell(
+                    self._HEADER_PREFIX + value, "file",
+                    self._header_text(value, self._group_paths(value)),
+                )
+            else:
+                change = self._change_for(value)
+                if change is not None:
+                    table.update_cell(value, "file", self._row_text(change))
+
+    def _compute_rows(self) -> list[tuple[str, str]]:
+        """The display order. With a single changelist there is nothing to
+        group, so the list is just the files — identical to the pre-changelist
+        layout. With more than one, each bucket gets a header above its files."""
+        if len(self._state.changelists) <= 1:
+            return [("file", change.path) for change in self._changes]
+        rows: list[tuple[str, str]] = []
+        for name, group_paths in self._state.grouped([c.path for c in self._changes]):
+            rows.append(("header", name))
+            rows.extend(("file", path) for path in group_paths)
+        return rows
+
+    def _row_at(self, index: int) -> tuple[str, str] | None:
+        return self._rows[index] if 0 <= index < len(self._rows) else None
+
+    def _cursor_row(self) -> tuple[str, str] | None:
+        return self._row_at(self.query_one(DataTable).cursor_row)
+
+    def _current_row_key(self) -> str | None:
+        """The DataTable row key under the cursor, so a rebuild can restore it."""
+        row = self._cursor_row()
+        if row is None:
+            return None
+        kind, value = row
+        return self._HEADER_PREFIX + value if kind == "header" else value
+
+    def _render_table(self, target_key: str | None = None) -> None:
+        """Rebuild the DataTable from the current changes + changelist state,
+        keeping (or retargeting) the cursor and reloading the diff panel."""
+        table = self.query_one(DataTable)
+        if target_key is None:
+            target_key = self._current_row_key()
+        self._rows = self._compute_rows()
+        table.clear()
+        for kind, value in self._rows:
+            if kind == "header":
+                table.add_row(
+                    self._header_text(value, self._group_paths(value)),
+                    key=self._HEADER_PREFIX + value,
+                )
+            else:
+                table.add_row(self._row_text(self._change_for(value)), key=value)
+        if not self._rows:
+            self.post_message(self.Emptied())
+            self.screen.refresh_bindings()  # every file key gates off with the list empty
+            return
+        try:
+            index = table.get_row_index(target_key)
+        except Exception:
+            index = 0
+        table.move_cursor(row=index, animate=False)
+        kind, value = self._rows[index]
+        # explicit post: RowHighlighted won't fire if the index is unchanged,
+        # but the file's diff content may have — the diff panel must reload
+        if kind == "file":
+            self.post_message(self.FileSelected(self._change_for(value)))
+        # statuses/marks may have changed under an unmoved cursor
+        self.screen.refresh_bindings()
+
+    def _refresh_header_for(self, path: str) -> None:
+        """Repaint the header of a path's changelist so its group mark reflects a
+        just-toggled file (only when headers are shown)."""
+        if len(self._state.changelists) <= 1:
+            return
+        name = self._state.list_of(path)
+        try:
+            self.query_one(DataTable).update_cell(
+                self._HEADER_PREFIX + name, "file",
+                self._header_text(name, self._group_paths(name)),
+            )
+        except Exception:
+            pass  # header gone mid-teardown
 
     @work(exclusive=True)
     async def refresh_status(self) -> None:
@@ -222,9 +351,7 @@ class ChangesListPanel(Vertical):
         if self._loaded and changes == self._changes:
             return  # nothing moved; don't disturb cursor or diff panel
         self._loaded = True
-        table = self.query_one(DataTable)
-        row = table.cursor_row
-        previous_path = self._changes[row].path if 0 <= row < len(self._changes) else None
+        previous_key = self._current_row_key()
         old_status = {change.path: change.status for change in self._changes}
         new_status = {change.path: change.status for change in changes}
         self._changes = changes
@@ -245,35 +372,28 @@ class ChangesListPanel(Vertical):
             for path, hunks in self._hunk_marks.items()
             if path in new_status and new_status[path] == old_status.get(path)
         }
-        table.clear()
-        for change in changes:
-            table.add_row(self._row_text(change), key=change.path)
-        if not changes:
-            self.post_message(self.Emptied())
-            self.screen.refresh_bindings()  # every file key gates off with the list empty
-            return
-        try:
-            index = table.get_row_index(previous_path)
-        except Exception:
-            index = 0
-        table.move_cursor(row=index, animate=False)
-        # explicit post: RowHighlighted won't fire if the index is unchanged,
-        # but the file's diff content may have — the diff panel must reload
-        self.post_message(self.FileSelected(changes[index]))
-        # same reason: statuses may have changed under an unmoved cursor
-        self.screen.refresh_bindings()
+        # a file that left the working tree keeps no stale changelist membership
+        if self._state.prune(set(new_status)):
+            self._state.save(self.git.repo_path)
+        self._render_table(previous_key)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        index = event.cursor_row
-        if 0 <= index < len(self._changes):
-            self.post_message(self.FileSelected(self._changes[index]))
-        # the footer keys are gated on the highlighted file's status
-        # (check_action below), and gates only re-evaluate on an explicit refresh
+        row = self._row_at(event.cursor_row)
+        if row is not None and row[0] == "file":
+            change = self._change_for(row[1])
+            if change is not None:
+                self.post_message(self.FileSelected(change))
+        # the footer keys are gated on the highlighted row (check_action below),
+        # and gates only re-evaluate on an explicit refresh
         self.screen.refresh_bindings()
 
     def _selected_change(self) -> WorkingChange | None:
-        row = self.query_one(DataTable).cursor_row
-        return self._changes[row] if 0 <= row < len(self._changes) else None
+        row = self._cursor_row()
+        return self._change_for(row[1]) if row is not None and row[0] == "file" else None
+
+    def _selected_changelist(self) -> str | None:
+        row = self._cursor_row()
+        return row[1] if row is not None and row[0] == "header" else None
 
     def action_file_history(self) -> None:
         from grove.widgets.history_screen import FileHistoryScreen
@@ -292,8 +412,132 @@ class ChangesListPanel(Vertical):
             return
         self.app.open_in_explorer(target)
 
-    def action_toggle_select(self) -> None:
+    # ---- changelists (local-only grouping; no git mutation) ------------------
+
+    def _save_state(self) -> None:
+        self._state.save(self.git.repo_path)
+
+    def action_new_changelist(self) -> None:
+        from grove.widgets.file_name_modal import FileNameModal
+
+        if not self._changes:
+            return
+        self.app.push_screen(
+            FileNameModal(
+                "New changelist name:", title="New changelist",
+                placeholder="Changelist name",
+            ),
+            self._on_new_changelist,
+        )
+
+    def _on_new_changelist(self, name: str | None) -> None:
+        if not name:
+            return
+        if not self._state.create(name):
+            self.notify(f"Changelist {name!r} already exists", timeout=3)
+            return
+        self._save_state()
+        self._render_table(self._HEADER_PREFIX + name)
+
+    def action_rename_changelist(self) -> None:
+        from grove.widgets.file_name_modal import FileNameModal
+
+        name = self._selected_changelist()
+        if name is None:
+            return
+        self.app.push_screen(
+            FileNameModal(
+                f"Rename changelist {name!r}:", initial=name,
+                title="Rename changelist", placeholder="Changelist name",
+            ),
+            lambda new: self._on_rename_changelist(name, new),
+        )
+
+    def _on_rename_changelist(self, old: str, new: str | None) -> None:
+        if not new or new == old:
+            return
+        if not self._state.rename(old, new):
+            self.notify(f"Changelist {new!r} already exists", timeout=3)
+            return
+        self._save_state()
+        self._render_table(self._HEADER_PREFIX + new)
+
+    def action_set_active_changelist(self) -> None:
+        name = self._selected_changelist()
+        if name is not None and self._state.set_active(name):
+            self._save_state()
+            self._render_table(self._HEADER_PREFIX + name)
+
+    def _delete_changelist(self, name: str) -> None:
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        def do_delete() -> None:
+            if self._state.delete(name):
+                self._save_state()
+                self._render_table()
+
+        group_paths = self._group_paths(name)
+        if not group_paths:  # empty bucket: nothing to move, no confirmation
+            do_delete()
+            return
+        count = len(group_paths)
+        self.app.push_screen(
+            ConfirmModal(
+                f"Delete changelist {name!r}? Its {count} file"
+                f"{'s' if count != 1 else ''} move to the active changelist "
+                "(the files themselves are untouched).",
+                title="Delete changelist",
+            ),
+            lambda ok: do_delete() if ok else None,
+        )
+
+    def action_move_to_changelist(self) -> None:
+        from grove.widgets.changelist_modal import ChangelistPickerModal
+
         change = self._selected_change()
+        if change is None:
+            return
+        path = change.path
+        self.app.push_screen(
+            ChangelistPickerModal(list(self._state.changelists), self._state.list_of(path)),
+            lambda choice: self._on_move(path, choice),
+        )
+
+    def _on_move(self, path: str, choice: str | None) -> None:
+        from grove.widgets.changelist_modal import ChangelistPickerModal
+        from grove.widgets.file_name_modal import FileNameModal
+
+        if choice is None:
+            return
+        if choice == ChangelistPickerModal.NEW:
+            self.app.push_screen(
+                FileNameModal(
+                    "New changelist name:", title="New changelist",
+                    placeholder="Changelist name",
+                ),
+                lambda name: self._on_move_new(path, name),
+            )
+            return
+        if self._state.assign(path, choice):
+            self._save_state()
+            self._render_table(path)  # keep the cursor on the moved file
+
+    def _on_move_new(self, path: str, name: str | None) -> None:
+        if not name:
+            return
+        self._state.create(name)  # a no-op if it already exists
+        self._state.assign(path, name)
+        self._save_state()
+        self._render_table(path)
+
+    def action_toggle_select(self) -> None:
+        row = self._cursor_row()
+        if row is None:
+            return
+        if row[0] == "header":  # mark/unmark the whole changelist
+            self._toggle_group(row[1])
+            return
+        change = self._change_for(row[1])
         if change is None:
             return
         # a whole-file toggle overrides any partial hunk selection
@@ -306,9 +550,34 @@ class ChangesListPanel(Vertical):
             self._unmarked.discard(change.path)
         table = self.query_one(DataTable)
         table.update_cell(change.path, "file", self._row_text(change))
-        if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
+        self._refresh_header_for(change.path)  # the group mark follows the file
+        if table.cursor_row < table.row_count - 1:  # advance for fast marking
             table.move_cursor(row=table.cursor_row + 1, animate=False)
         # marks feed the status gates too (an action targets marked files first)
+        self.screen.refresh_bindings()
+
+    def _toggle_group(self, name: str) -> None:
+        """Mark the whole changelist if any file is unmarked, else unmark it —
+        a whole-group toggle overrides partial hunk selections."""
+        group_paths = self._group_paths(name)
+        if not group_paths:
+            return
+        mark = not all(path in self._selected for path in group_paths)
+        table = self.query_one(DataTable)
+        for path in group_paths:
+            self._hunk_marks.pop(path, None)
+            if mark:
+                self._selected.add(path)
+                self._unmarked.discard(path)
+            else:
+                self._selected.discard(path)
+                self._unmarked.add(path)
+            change = self._change_for(path)
+            if change is not None:
+                table.update_cell(path, "file", self._row_text(change))
+        table.update_cell(
+            self._HEADER_PREFIX + name, "file", self._header_text(name, group_paths)
+        )
         self.screen.refresh_bindings()
 
     def hunk_intent(self, path: str) -> tuple[bool, set[int] | None]:
@@ -334,9 +603,10 @@ class ChangesListPanel(Vertical):
             else:  # nothing marked → file out of the commit
                 self._selected.discard(path)
                 self._unmarked.add(path)
-        change = next((c for c in self._changes if c.path == path), None)
+        change = self._change_for(path)
         if change is not None:
             self.query_one(DataTable).update_cell(path, "file", self._row_text(change))
+        self._refresh_header_for(path)  # the group mark follows the file
         self.screen.refresh_bindings()
 
     def _targets(self, statuses: set[str]) -> list[str]:
@@ -369,8 +639,24 @@ class ChangesListPanel(Vertical):
             isinstance(node, CommitPanel) for node in focused.ancestors_with_self
         ):
             return None  # the letters are text in the commit message editor
+        row = self._cursor_row()
+        on_header = row is not None and row[0] == "header"
+        # changelist keys, gated by the kind of row under the cursor
+        if action in ("rename_changelist", "set_active_changelist"):
+            return on_header or None
+        if action == "new_changelist":
+            return bool(self._changes) or None
+        if action == "move_to_changelist":
+            return (row is not None and row[0] == "file") or None
+        if action == "delete" and on_header:  # x deletes the selected changelist
+            return True
         statuses = self._ACTION_STATUSES.get(action)
         if statuses is not None:
+            # on a header the context is the changelist, not a file — the
+            # file-mutation keys would otherwise light up via _targets' marked
+            # fallback even with no file under the cursor
+            if on_header:
+                return None
             return bool(self._targets(statuses)) or None
         if action in ("file_history", "open_in_explorer"):
             change = self._selected_change()
@@ -422,6 +708,10 @@ class ChangesListPanel(Vertical):
     def action_delete(self) -> None:
         from grove.widgets.confirm_modal import ConfirmModal
 
+        name = self._selected_changelist()
+        if name is not None:  # x on a header deletes the changelist, not a file
+            self._delete_changelist(name)
+            return
         targets = self._targets({"?"})
         if not targets:
             self.notify("No untracked files to delete", timeout=2)
