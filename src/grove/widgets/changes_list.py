@@ -262,9 +262,10 @@ class ChangesListPanel(Vertical):
     def _compute_rows(self) -> list[tuple[str, str]]:
         """The display order. With a single changelist there is nothing to
         group, so the list is just the files — identical to the pre-changelist
-        layout. With more than one, each bucket gets a header above its files."""
-        if not self._changes:
-            return []  # no changes: the empty state, never bare changelist headers
+        layout, and empty when there are no changes. With more than one, each
+        bucket gets a header above its files, and the headers stay visible even
+        with no changes so the user can still see and manage their changelists
+        (JetBrains keeps the changelist nodes on screen when empty)."""
         if len(self._state.changelists) <= 1:
             return [("file", change.path) for change in self._changes]
         rows: list[tuple[str, str]] = []
@@ -303,8 +304,11 @@ class ChangesListPanel(Vertical):
                 )
             else:
                 table.add_row(self._row_text(self._change_for(value)), key=value)
-        if not self._rows:
+        # no file changes -> clear the diff panel, even when changelist headers
+        # remain on screen (the cursor then lands on a header, not a file)
+        if not self._changes:
             self.post_message(self.Emptied())
+        if not self._rows:
             self.screen.refresh_bindings()  # every file key gates off with the list empty
             return
         try:

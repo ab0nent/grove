@@ -319,6 +319,28 @@ async def test_delete_changelist_falls_files_back(repo, tmp_path_factory, monkey
         assert panel._rows == [("file", "a.txt")]
 
 
+async def test_changelists_visible_with_no_changes(repo, tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+    # a pre-existing extra changelist and a clean working tree (no changes) —
+    # the changelists must still be visible so they can be seen and managed
+    GroveState(
+        changelists={DEFAULT_CHANGELIST: [], "wip": []},
+        active_changelist=DEFAULT_CHANGELIST,
+    ).save(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        panel = app.query_one(ChangesListPanel)
+        for _ in range(50):
+            if panel._rows:
+                break
+            await pilot.pause(0.05)
+        assert not panel._changes  # clean tree
+        # both buckets show as header rows despite there being nothing to commit
+        assert panel._rows == [("header", DEFAULT_CHANGELIST), ("header", "wip")]
+
+
 async def test_reverting_all_changes_clears_diff_with_multiple_changelists(
     repo, tmp_path_factory, monkeypatch
 ):
@@ -344,8 +366,9 @@ async def test_reverting_all_changes_clears_diff_with_multiple_changelists(
             if not panel._changes:
                 break
             await pilot.pause(0.05)
-        # no bare changelist headers linger, and the stale diff is cleared
-        assert panel._rows == []
+        # the changelists stay visible even with no changes (only their files are
+        # gone), and the stale diff is cleared
+        assert panel._rows == [("header", DEFAULT_CHANGELIST), ("header", "dev")]
         for _ in range(50):
             if diff.current_diff is None:
                 break
