@@ -165,9 +165,13 @@ session. If nothing deviated, write "as planned".
     first cut looked too alike in-app): headers open with a `▾` chevron and a
     `marked/total` count (`_header_text`), file rows are indented under them
     (`_FILE_INDENT`, multi-list only) and keep the `●`/`◐` mark — no background color
-    relied on, so both stay legible on the `$primary` cursor row. 16 new tests in
-    `tests/test_changelists.py` (8 pure-state incl.
-    round-trip/normalize/prune + 7 UI incl. headers-appear, assignment-survives-refresh,
+    relied on, so both stay legible on the `$primary` cursor row. Bugfix after review:
+    setting a bucket active swept *every* unassigned file into it (membership was
+    computed live off `active`); `GroveState.pin_all` now pins existing files to the
+    old active bucket before `set_active`, so switching active only steers where later
+    changes land. 18 new tests in `tests/test_changelists.py` (9 pure-state incl.
+    round-trip/normalize/prune/pin_all + 8 UI incl. headers-appear, distinct-rendering,
+    switching-active-keeps-files-put, assignment-survives-refresh,
     group-commit-only-those-files, delete-falls-files-back, footer-gates-by-row-kind, and
     git-status-byte-identical). README + CLAUDE.md updated. Full suite 406 green, ruff
     clean.

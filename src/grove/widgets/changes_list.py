@@ -474,7 +474,13 @@ class ChangesListPanel(Vertical):
 
     def action_set_active_changelist(self) -> None:
         name = self._selected_changelist()
-        if name is not None and self._state.set_active(name):
+        if name is None or name == self._state.active_changelist:
+            return
+        # pin existing files to the current active bucket first, so switching
+        # active doesn't sweep every unassigned file into the new one — only
+        # changes that appear afterwards follow the newly-active bucket
+        self._state.pin_all([c.path for c in self._changes])
+        if self._state.set_active(name):
             self._save_state()
             self._render_table(self._HEADER_PREFIX + name)
 

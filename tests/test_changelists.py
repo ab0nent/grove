@@ -88,6 +88,19 @@ def test_state_delete_falls_files_back_and_recreates_default():
     assert state.changelists == {DEFAULT_CHANGELIST: []}
 
 
+def test_state_pin_all_fixes_unassigned():
+    state = GroveState()
+    state.create("wip")
+    state.set_active("wip")
+    # a.txt/b.txt are unassigned -> they'd fall into whatever is active
+    assert state.pin_all(["a.txt", "b.txt"]) is True
+    assert state.changelists["wip"] == ["a.txt", "b.txt"]  # pinned to active
+    # now switching active leaves them put (they're explicit)
+    state.set_active(DEFAULT_CHANGELIST)
+    assert state.list_of("a.txt") == "wip"
+    assert state.pin_all(["a.txt", "b.txt"]) is False  # nothing left to pin
+
+
 def test_state_prune_drops_gone_paths():
     state = GroveState()
     state.create("wip")
@@ -205,6 +218,32 @@ async def test_move_file_survives_refresh(repo, tmp_path_factory, monkeypatch):
         # the assignment survives the refresh; b.txt lands in the active list
         assert panel._state.list_of("a.txt") == "wip"
         assert panel._state.list_of("b.txt") == DEFAULT_CHANGELIST
+
+
+async def test_switching_active_does_not_move_existing_files(repo, tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+    (repo / "a.txt").write_text("edited\n")
+    (repo / "c.txt").write_text("new\n")  # untracked
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _open(app, pilot, 2)
+        # both files sit in the default (active) list
+        assert set(panel._group_paths(DEFAULT_CHANGELIST)) == {"a.txt", "c.txt"}
+
+        panel._on_new_changelist("dev")  # a new, empty list; cursor lands on it
+        await pilot.pause(0.1)
+        table = panel.query_one(DataTable)
+        table.move_cursor(row=_header_index(panel, "dev"), animate=False)
+        await pilot.pause(0.05)
+        panel.action_set_active_changelist()  # make dev active
+        await pilot.pause(0.1)
+
+        assert panel._state.active_changelist == "dev"
+        # the bug was: every file jumped into the newly-active list. They must
+        # stay in the list where they already were.
+        assert set(panel._group_paths(DEFAULT_CHANGELIST)) == {"a.txt", "c.txt"}
+        assert panel._group_paths("dev") == []
 
 
 async def test_move_does_not_touch_git_status(repo, tmp_path_factory, monkeypatch):

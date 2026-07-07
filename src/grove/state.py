@@ -168,6 +168,20 @@ class GroveState:
         self.active_changelist = name
         return True
 
+    def pin_all(self, paths: list[str]) -> bool:
+        """Give every currently-unassigned path an explicit spot in the active
+        bucket. Called right before the active bucket changes, so existing files
+        stay where they are shown instead of all sweeping into the new active
+        bucket — only *newly-appearing* changes follow the active bucket."""
+        assigned = {p for bucket in self.changelists.values() for p in bucket}
+        changed = False
+        for path in paths:
+            if path not in assigned:
+                self.changelists[self.active_changelist].append(path)
+                assigned.add(path)
+                changed = True
+        return changed
+
     def assign(self, path: str, name: str) -> bool:
         """Move a path into a bucket. Assigning to the active bucket clears the
         explicit assignment (unassigned files already show under active)."""

@@ -6,7 +6,6 @@ with committing and stashing, branch management and remote sync, history
 editing, real shell sessions, a file explorer with an auto-saving editor, and
 optional local-AI assist — with built-in Zinc Dark, Zinc Light, Dracula, Super Dark, and Material (the default) themes.
 
-
 **Every git write Grove makes is one of a fixed, guarded set of operations in
 six areas: branch management
 (checkout / create / delete — locally or, for a remote branch, on the remote
@@ -272,7 +271,9 @@ to create-and-move in one step). Once there is more than one bucket, each shows 
 a header row above its (indented) files — a `▾` chevron marks it as a container,
 with a `marked/total` count and an `(active)` tag, so headers can't be mistaken for
 files (which keep the `●`/`◐` mark); on a header,
-`enter` makes that bucket active (unassigned files fall into it), `m` renames it,
+`enter` makes that bucket active — only changes that appear *afterwards* fall into
+it; existing files stay in the bucket they are already shown in (switching active
+never sweeps files around), `m` renames it,
 `x` deletes it (its files fall back to the active bucket — nothing on disk is
 touched), and `space` marks or unmarks the whole group at once. With a single
 changelist there are no headers — the file list looks exactly as before. Marks
