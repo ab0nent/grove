@@ -675,7 +675,10 @@ class BranchTreePanel(Vertical):
     @work(group="branch-mutate")
     async def _push(self, branch: str, *, set_upstream: bool = False) -> None:
         """Plain push; when git refuses because the branch has no upstream,
-        offer to publish it to origin behind a second confirmation."""
+        offer to publish it to origin behind a second confirmation. When git
+        refuses because the branch has diverged (a non-fast-forward), offer a
+        leased force-push behind a strongly-worded double confirmation — the
+        only way force is ever reachable in Grove."""
         from grove.widgets.confirm_modal import ConfirmModal
 
         try:
@@ -697,9 +700,81 @@ class BranchTreePanel(Vertical):
                     on_confirm,
                 )
                 return
+            if not set_upstream and self._is_non_fast_forward(message):
+                self._offer_force_push(branch)
+                return
             self.notify(message, severity="error", title="push")
             return
         self.notify(f"Pushed {branch}", timeout=3)
+        self.app.refresh_all()
+
+    @staticmethod
+    def _is_non_fast_forward(message: str) -> bool:
+        """Whether a push's stderr says the branch diverged from its upstream —
+        the signal that a plain push was rejected and a force-push could resolve
+        it."""
+        lowered = message.lower()
+        return any(m in lowered for m in ("non-fast-forward", "fetch first", "[rejected]"))
+
+    @work(group="branch-mutate")
+    async def _offer_force_push(self, branch: str) -> None:
+        """A plain push of *branch* was rejected as a non-fast-forward. Offer a
+        leased force-push behind two strongly-worded confirmations (the
+        force-delete-unmerged-branch pattern) — never a bare ``--force``. The
+        first confirmation names the overwrite; the second spells out that
+        commits on the upstream will be discarded for everyone."""
+        from grove.widgets.confirm_modal import ConfirmModal
+
+        try:
+            upstream = await self.git.upstream_of_head()
+        except GitError:
+            upstream = None
+        upstream_label = upstream or f"origin/{branch}"
+
+        def on_second(confirmed: bool | None) -> None:
+            if confirmed:
+                self._do_force_push(branch)
+
+        def on_first(confirmed: bool | None) -> None:
+            if confirmed:
+                self.app.push_screen(
+                    ConfirmModal(
+                        f"Really force-push {branch}?\n\n"
+                        f"Commits on {upstream_label} that are not in your local "
+                        "branch will be discarded for everyone.",
+                        title="Force push",
+                    ),
+                    on_second,
+                )
+
+        self.app.push_screen(
+            ConfirmModal(
+                f"Push of {branch} was rejected — the upstream has moved on.\n\n"
+                f"Force push {branch}? This OVERWRITES the remote branch with your "
+                "local history (safely leased, never a bare --force).",
+                title="Force push",
+            ),
+            on_first,
+        )
+
+    @work(group="branch-mutate")
+    async def _do_force_push(self, branch: str) -> None:
+        """Run the leased force-push. A lease refusal means the remote moved
+        since our last fetch, so the error notification points the user at the
+        ``f`` fetch to re-inspect before trying again."""
+        try:
+            await self.git.force_push()
+        except GitError as error:
+            message = error.stderr.strip() or str(error)
+            lowered = message.lower()
+            if any(m in lowered for m in ("stale info", "rejected", "force-if-includes")):
+                message += (
+                    "\n\nThe remote moved since your last fetch. Fetch (f) and "
+                    "re-inspect before force-pushing."
+                )
+            self.notify(message, severity="error", title="push")
+            return
+        self.notify(f"Force-pushed {branch}", timeout=3)
         self.app.refresh_all()
 
     def action_fetch(self) -> None:

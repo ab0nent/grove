@@ -16,7 +16,7 @@ stash, per-file housekeeping of local changes (add to VCS / untrack / add to
 editing on the current
 branch (cherry-pick / revert / undo last commit / edit message / change date /
 squash), and remote sync of the current branch with its upstream (pull / push /
-fetch–prune). Everything outside those areas is strictly read-only:**
+push up to here / force push / fetch–prune). Everything outside those areas is strictly read-only:**
 Grove never
 otherwise touches your repository, index, or working tree. The git layer enforces this
 with a subcommand allowlist (`ReadOnlyViolation` is raised on any attempt to run a
@@ -26,9 +26,9 @@ mutation is its own dedicated method (`switch_branch`, `create_branch`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `ignore_files`,
 `delete_files`,
 `rollback_files`, `commit_changes`, `commit_hunks`, `cherry_pick`, `revert_commit`, `undo_commit`,
-`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `push_up_to`, `fetch_prune`) that runs plain git
+`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `push_up_to`, `force_push`, `fetch_prune`) that runs plain git
 with no force
-flags, so git
+flags — with the single, deliberate exception of `force_push` (below) — so git
 itself refuses to clobber conflicting uncommitted changes; every method is also
 restricted to the file statuses it applies to (add-to-VCS, for example, refuses paths
 git already tracks, so it can never stage edits to known files; deletion refuses
@@ -50,10 +50,20 @@ delete a single branch whose remote-tracking ref exists — never overwrite or p
 "Push up to here" (`push_up_to`, `git push <remote> <sha>:refs/heads/<branch>`) is the
 only other refspec push: it fast-forwards the branch's own upstream to a commit the
 branch already contains (validated with `merge-base`), still with no force flags.
+The **one** operation that ever forces is `force_push`, and it is deliberately
+guarded: always `git push --force-with-lease --force-if-includes` of the current
+branch to its own upstream (never a bare `--force`), it is offered in exactly one
+place — after a plain push is rejected as a non-fast-forward — behind a
+strongly-worded double confirmation. The lease means git still refuses to
+overwrite commits that were published to the upstream since your last fetch (and
+`--force-if-includes` closes the gap where a background fetch pulled them in
+without your history integrating them), so a lease refusal tells you to fetch
+(`f`) and re-inspect rather than clobber someone else's work; the history-rewrite
+refusals (amend/squash/undo/rebase on already-pushed commits) are unchanged by it.
 The operations git has nothing (or nothing complete) to refuse for — stash
 deletion, deleting untracked files, rolling back changes, undoing a commit,
 force-deleting an unmerged branch, deleting a remote branch, rebasing, merging,
-cherry-picking, reverting, pulling, pushing, and fetch–prune (which only refreshes
+cherry-picking, reverting, pulling, pushing, force-pushing, and fetch–prune (which only refreshes
 remote-tracking refs) —
 require confirmation
 in the UI (selective unstash adds its
@@ -238,8 +248,12 @@ its upstream after a JetBrains-style Outgoing preview — a modal listing the co
 about to be pushed (`@{u}..HEAD`), each commit's changed files, and per-file diffs
 (`enter`/`d` on a file), with the branch behind its upstream warned (git would refuse
 the resulting non-fast-forward); the preview *is* the confirmation, so `p` there
-pushes (plain `git push` — git refuses a non-fast-forward, and there is no
-force-push). When the branch has no upstream yet, the preview is skipped for the
+pushes (plain `git push` — git refuses a non-fast-forward). If the push is rejected
+because the branch has diverged, Grove offers a leased force-push
+(`git push --force-with-lease --force-if-includes`, never a bare `--force`) behind a
+strongly-worded double confirmation; the lease still refuses to overwrite commits
+published to the upstream since your last fetch, so on a lease refusal you fetch
+(`f`) and re-inspect rather than clobber. When the branch has no upstream yet, the preview is skipped for the
 original plain confirmation, whose second confirmation offers to publish it as
 `origin/<branch>`. `f` fetches from
 origin and prunes deleted remote branches after a confirmation prompt (plain
@@ -615,8 +629,9 @@ Grove's git write surface is deliberately frozen at those six areas — branch
 management (checkout / create / delete / rename / rebase the
 current branch onto another / merge into it), the stash lifecycle, per-file local-changes
 housekeeping, committing, history editing on the current branch, and remote sync of
-the current branch with its upstream (plain pull, push, and fetch–prune — no
-force-push, tag or refspec pushes, or remote management). Everything outside them
+the current branch with its upstream (plain pull and push, "push up to here", a
+leased `force_push` offered only after a rejected non-fast-forward push, and
+fetch–prune — no bare `--force`, no tag pushes, no remote management). Everything outside them
 stays read-only by design — no general staging (index manipulation) or other
 mutating actions will be added. (The Terminal and Explorer tabs are outside this
 guarantee entirely: the shell is your own, Grove never types into it, and the
