@@ -88,11 +88,16 @@ class OutgoingScreen(ModalScreen[bool]):
     }
     """
 
-    def __init__(self, git: GitService, branch: str, upstream: str) -> None:
+    def __init__(
+        self, git: GitService, branch: str, upstream: str, *, up_to: str | None = None
+    ) -> None:
         super().__init__()
         self.git = git
         self.branch = branch
         self.upstream = upstream
+        # None → full push preview (@{u}..HEAD); a sha → "Push up to here",
+        # scoping the preview and the resulting push to @{u}..<sha>.
+        self.up_to = up_to
         self._commits: list[Commit] = []
         self._shown_files: list[FileChange] = []
         self._current_commit: Commit | None = None
@@ -111,7 +116,10 @@ class OutgoingScreen(ModalScreen[bool]):
 
     def on_mount(self) -> None:
         container = self.query_one("#outgoing-modal", Vertical)
-        container.border_title = f"Push {self.branch} → {self.upstream}"
+        if self.up_to is not None:
+            container.border_title = f"Push {self.branch} up to {self.up_to[:8]} → {self.upstream}"
+        else:
+            container.border_title = f"Push {self.branch} → {self.upstream}"
         container.border_subtitle = "Loading…"
         self.query_one("#outgoing-warning", Static).display = False
         commits = self.query_one("#outgoing-commits", DataTable)
@@ -129,9 +137,10 @@ class OutgoingScreen(ModalScreen[bool]):
 
     @work(exclusive=True)
     async def _load(self) -> None:
+        tip = self.up_to or "HEAD"
         try:
-            self._commits = await self.git.outgoing_commits()
-            div = await self.git.divergence("HEAD", "@{u}")
+            self._commits = await self.git.outgoing_commits(tip)
+            div = await self.git.divergence(tip, "@{u}")
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git push")
             return
