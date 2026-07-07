@@ -175,8 +175,25 @@ session. If nothing deviated, write "as planned".
     group-commit-only-those-files, delete-falls-files-back, footer-gates-by-row-kind, and
     git-status-byte-identical). README + CLAUDE.md updated. Full suite 406 green, ruff
     clean.
-- [ ] **Step 8 — Commit checks**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 8 — Commit checks**
+  - done: 2026-07-07 · commit/PR: branch `feat/commit-checks` · notes: as planned.
+    `GroveState` gained `commit_checks: list[str]` (Step 7's per-repo state JSON,
+    file-only config, `_normalize` drops non-str/blank entries). New
+    `ChecksModal(ModalScreen[bool])` (`checks_modal.py`, embeds `GroveFooter`) runs
+    each command sequentially via `asyncio.create_subprocess_shell(cwd=repo_root,
+    stdout/err→PIPE merged, start_new_session=True)` in an exclusive worker,
+    writing a `✓`/`✗` line per check into a `RichLog` and the failing command's
+    captured output. All pass → `dismiss(True)`; any fail → shows `Commit anyway`
+    (enter, gated off in `check_action` until `_failed`) / `Cancel` (escape, kills
+    the process group via `os.killpg`) buttons. `on_commit_panel_commit_requested`
+    resolves targets, then either pushes `ChecksModal` (callback → new
+    `_start_commit` helper on pass) or calls `_start_commit` directly when
+    unconfigured; `_start_commit` does the unchanged partial-vs-whole split. Never
+    through `GitService` (Terminal-tab precedent). 7 new tests in
+    `tests/test_commit_checks.py` (3 pure-state: default-empty/roundtrip/normalize;
+    4 UI: passing-proceeds, no-modal-when-unconfigured, failing-cancel-blocks-and-
+    shows-output, failing-commit-anyway-lands). README + CLAUDE.md updated.
+    Full suite 417 green, ruff clean.
 - [ ] **Step 9 — Push up to here**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 10 — Force push (with lease)**

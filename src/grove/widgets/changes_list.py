@@ -813,14 +813,30 @@ class ChangesListPanel(Vertical):
         if not targets:
             self.notify("Nothing to commit — mark files with space", timeout=3)
             return
+        message, push = event.message, event.push
+        # user-configured pre-commit checks gate the commit (Step 8): all pass →
+        # continue; any fail → the modal offers an explicit "commit anyway". The
+        # commands are the user's own, run outside GitService entirely.
+        checks = self._state.commit_checks
+        if checks:
+            from grove.widgets.checks_modal import ChecksModal
+
+            self.app.push_screen(
+                ChecksModal(checks, self.git.repo_path),
+                lambda ok: self._start_commit(targets, message, push=push) if ok else None,
+            )
+        else:
+            self._start_commit(targets, message, push=push)
+
+    def _start_commit(self, targets: list[str], message: str, *, push: bool) -> None:
         # files with a partial hunk selection go through commit_hunks; the rest
         # (whole files, incl. untracked) commit as-is
         selections = {p: sorted(self._hunk_marks[p]) for p in targets if self._hunk_marks.get(p)}
         if selections:
             full_paths = [p for p in targets if p not in selections]
-            self._commit_partial(selections, full_paths, event.message, push=event.push)
+            self._commit_partial(selections, full_paths, message, push=push)
         else:
-            self._commit(targets, event.message, push=event.push)
+            self._commit(targets, message, push=push)
 
     def on_commit_panel_generate_requested(self, event: CommitPanel.GenerateRequested) -> None:
         event.stop()

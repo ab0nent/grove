@@ -308,6 +308,25 @@ throwaway temp index for that one commit only (see the write contract below). If
 the file changed since the hunks were marked, the commit refuses cleanly and asks
 you to re-select.
 
+Commit checks (optional pre-commit gate): you can configure a list of shell
+commands to run before Grove commits — e.g. a test run and a linter. Add a
+`commit_checks` array to the repo's state file
+(`$XDG_CONFIG_HOME/grove/state/<hash>.json`, the same file changelists persist
+in — there is no settings UI for it, like the Explorer's `nerd_font_icons`):
+
+```json
+{ "commit_checks": ["uv run pytest -q", "uv run ruff check"] }
+```
+
+When you commit (or Commit and Push), each command runs in turn in the repo root
+— they are **your own commands, run exactly like the Terminal tab's shell, never
+through Grove's git layer**. A modal shows each check's ✓/✗; if they all pass it
+closes and the commit proceeds automatically. If any fails, the modal stays open
+with the failing command's output and two choices: *Commit anyway* (enter) to
+commit despite the failure, or *Cancel* (escape) to abandon the commit (which
+also kills a still-running check). With no `commit_checks` configured, commits are
+unaffected.
+
 Stash: in Local Changes, `s` stashes the marked files (or everything, untracked
 included, if none are marked) after prompting for an optional message (with AI
 enabled, `ctrl+g` in the prompt drafts one from the diff, see AI assist) — with the
