@@ -139,8 +139,42 @@ session. If nothing deviated, write "as planned".
     working-tree-keeps-the-rest; plus a `DiffRenderer` marked-header test in
     `tests/test_diff_render.py`, and updated the hunk-offset test for the new mark
     prefix). README + CLAUDE.md updated. Full suite 391 green, ruff clean.
-- [ ] **Step 7 — Local-only changelists**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 7 — Local-only changelists**
+  - done: 2026-07-07 · commit/PR: branch `feat/local-changelists` · notes: mostly as
+    planned. New pure `src/grove/state.py` (`GroveState`, modeled on `config.py`):
+    `changelists: dict[name, list[path]]` + `active_changelist`, persisted per repo at
+    `$XDG_CONFIG_HOME/grove/state/<sha1>.json`, tolerant `load`/`save` with a
+    `_normalize` that enforces the invariants (≥1 bucket, active exists, a path in at
+    most one bucket). New `ChangelistPickerModal` (`changelist_modal.py`) for `v`.
+    `ChangesListPanel` gained changelist state, a `("header"|"file", value)` row model
+    (`self._rows`), and keys `n`/`v`/`m`/`enter`, with `x` dispatching to
+    changelist-delete on a header. **Deviation from the plan's "renders group header
+    rows above their files":** headers are shown **only when there is more than one
+    changelist** — with the single default `Changes` bucket the DataTable holds only
+    file rows, byte-identical to the pre-changelist layout. This was chosen so the whole
+    existing UI suite (which asserts `row_count == file count` and maps `cursor_row`
+    straight to `_changes[row]`) stays valid unchanged, and single-list stays minimal;
+    `n`/`v` work in single-list mode and creating a bucket makes headers appear. Also
+    **descoped the optional commit-message prefill** with the active changelist name
+    (the plan marked it optional; the default "Changes" isn't a useful message and
+    prefilling text the user must delete is intrusive). `enter` on a header is a
+    priority binding (beats the DataTable's own `select_cursor`, falls through on file
+    rows); file-mutation keys gate off on a header row. Marks stay the commit mechanism
+    (commit routing reads `_selected`, grouping-independent); `space` on a header marks
+    the whole bucket. Header/file rows are rendered distinctly (a follow-up after the
+    first cut looked too alike in-app): headers open with a `▾` chevron and a
+    `marked/total` count (`_header_text`), file rows are indented under them
+    (`_FILE_INDENT`, multi-list only) and keep the `●`/`◐` mark — no background color
+    relied on, so both stay legible on the `$primary` cursor row. Bugfix after review:
+    setting a bucket active swept *every* unassigned file into it (membership was
+    computed live off `active`); `GroveState.pin_all` now pins existing files to the
+    old active bucket before `set_active`, so switching active only steers where later
+    changes land. 18 new tests in `tests/test_changelists.py` (9 pure-state incl.
+    round-trip/normalize/prune/pin_all + 8 UI incl. headers-appear, distinct-rendering,
+    switching-active-keeps-files-put, assignment-survives-refresh,
+    group-commit-only-those-files, delete-falls-files-back, footer-gates-by-row-kind, and
+    git-status-byte-identical). README + CLAUDE.md updated. Full suite 406 green, ruff
+    clean.
 - [ ] **Step 8 — Commit checks**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 9 — Push up to here**
@@ -616,17 +650,34 @@ repo is never affected; all refusal paths tested; suite green.
   one list named `Changes`, active.
 - **UI.** `ChangesListPanel` renders group header rows (name + file count + `(active)`
   tag) above their files; files not assigned anywhere fall into the active list.
-  Keys, respecting the unified table: on a **header** row `n` new changelist
-  (`FileNameModal`-style name prompt — reuse or generalize an input modal), `m`
-  rename, `x` delete (files fall back to the active list; deleting the last list
-  recreates the default; `ConfirmModal` only if the list is non-empty), `enter` set
-  active. On a **file** row a new `v` "Move to changelist" (tooltip: full sentence)
-  opening a small picker modal (OptionList of names + "New…"). All gated in
-  `check_action` by row kind, with `refresh_bindings()` from the highlight handler
-  (the panel already does this for its status-gated keys).
-- **Commit scope.** Marks stay the commit mechanism; convenience: `space` on a header
-  row marks/unmarks the whole group. The commit message placeholder can prefill the
-  active changelist's name (JetBrains behavior) — optional, behind nothing.
+  **As built (deviation):** headers are rendered **only when there is more than one
+  changelist** — with the single default `Changes` bucket the DataTable holds only
+  file rows, byte-identical to the pre-changelist layout (the whole existing UI suite
+  asserts `row_count == file count` and maps `cursor_row` straight to `_changes[row]`).
+  The panel keeps a `self._rows: list[("header"|"file", value)]` model; header row keys
+  carry a `_HEADER_PREFIX` sentinel so they never collide with a path key.
+  Keys, respecting the unified table: `n` new changelist (`FileNameModal` name prompt,
+  gated on there being changes so it works even in single-list mode) and, on a
+  **file** row, `v` "Move to changelist" (`ChangelistPickerModal` — an OptionList of
+  names + a "New changelist…" sentinel chaining into `FileNameModal`); on a **header**
+  row `m` rename, `x` delete (files fall back to the active list; deleting the last
+  list recreates the default; `ConfirmModal` only if the list is non-empty), `enter`
+  set active (a **priority** binding, so it beats the DataTable's own hidden
+  `enter`/`select_cursor` on a header and falls through to it on a file row). All gated
+  in `check_action` by row kind, with `refresh_bindings()` from the highlight handler;
+  the file-mutation keys (`t`/`u`/`i`/`z`/file-`x`) gate off on a header row so the
+  context is unambiguous.
+  A header row opens with a `▾` chevron and shows its selection as a `marked/total`
+  count; file rows are indented under their header (`_FILE_INDENT`, multi-list only)
+  and keep the `●`/`◐` file mark — so headers and files are never confused, and the
+  chevron/indent stay legible on the `$primary` cursor row (no background color relied
+  on).
+- **Commit scope.** Marks stay the commit mechanism (commit routing reads `_selected`,
+  independent of grouping); convenience: `space` on a header row marks/unmarks the
+  whole group. The commit
+  message prefill with the active changelist's name was **descoped** — the plan marked
+  it optional, and prefilling text the user must delete (the default "Changes" isn't a
+  useful message) is intrusive.
 - Persist on every mutation; prune paths that left `status()` on refresh (files
   keep their assignment across refreshes while they remain changed).
 - **Hunks (from Step 6):** out of scope here — changelists hold whole files.
