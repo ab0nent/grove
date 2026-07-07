@@ -263,6 +263,8 @@ class ChangesListPanel(Vertical):
         """The display order. With a single changelist there is nothing to
         group, so the list is just the files — identical to the pre-changelist
         layout. With more than one, each bucket gets a header above its files."""
+        if not self._changes:
+            return []  # no changes: the empty state, never bare changelist headers
         if len(self._state.changelists) <= 1:
             return [("file", change.path) for change in self._changes]
         rows: list[tuple[str, str]] = []
