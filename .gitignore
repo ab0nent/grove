@@ -1,0 +1,12 @@
+.venv/
+.idea/
+__pycache__/
+.pycache-check/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+/.DS_Store
+/.vscode/settings.json
+/CLAUDE.md
