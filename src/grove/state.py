@@ -53,6 +53,11 @@ class GroveState:
         default_factory=lambda: {DEFAULT_CHANGELIST: []}
     )
     active_changelist: str = DEFAULT_CHANGELIST
+    # Optional pre-commit check commands (Step 8), run in the repo root before a
+    # commit lands. These are the *user's own* shell commands — edited directly
+    # in this JSON file, run like the Terminal tab's shell, never through
+    # ``GitService``. Empty (the default) means no checks and zero effect.
+    commit_checks: list[str] = field(default_factory=list)
 
     @classmethod
     def load(cls, repo_path: Path) -> GroveState:
@@ -78,6 +83,7 @@ class GroveState:
                 {
                     "changelists": self.changelists,
                     "active_changelist": self.active_changelist,
+                    "commit_checks": self.commit_checks,
                 },
                 indent=2,
             )
@@ -108,6 +114,11 @@ class GroveState:
         self.changelists = clean
         if self.active_changelist not in self.changelists:
             self.active_changelist = next(iter(self.changelists))
+        # commit_checks must be a list of non-empty strings
+        if isinstance(self.commit_checks, list):
+            self.commit_checks = [c for c in self.commit_checks if isinstance(c, str) and c.strip()]
+        else:
+            self.commit_checks = []
 
     # ---- queries -------------------------------------------------------------
 
