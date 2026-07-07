@@ -11,6 +11,7 @@ from grove.app import GroveApp
 from grove.state import DEFAULT_CHANGELIST, GroveState, state_path
 from grove.widgets.changes_list import ChangesListPanel
 from grove.widgets.commit_panel import CommitPanel
+from grove.widgets.diff_view import DiffPanel
 from tests.conftest import git
 
 
@@ -316,6 +317,40 @@ async def test_delete_changelist_falls_files_back(repo, tmp_path_factory, monkey
         # the bucket is gone, the file fell back to the active list, headers hide
         assert panel._state.list_of("a.txt") == DEFAULT_CHANGELIST
         assert panel._rows == [("file", "a.txt")]
+
+
+async def test_reverting_all_changes_clears_diff_with_multiple_changelists(
+    repo, tmp_path_factory, monkeypatch
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+    (repo / "a.txt").write_text("edited\n")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _open(app, pilot, 1)
+        diff = app.query_one(DiffPanel)
+        for _ in range(50):
+            if diff.current_diff is not None:
+                break
+            await pilot.pause(0.05)
+        panel._on_new_changelist("dev")  # a second changelist so headers show
+        await pilot.pause(0.1)
+        assert diff.current_diff is not None  # a.txt's diff is on screen
+
+        # revert every change on disk (back to HEAD content)
+        (repo / "a.txt").write_text("one\nmore\n")
+        panel.refresh_status()
+        for _ in range(50):
+            if not panel._changes:
+                break
+            await pilot.pause(0.05)
+        # no bare changelist headers linger, and the stale diff is cleared
+        assert panel._rows == []
+        for _ in range(50):
+            if diff.current_diff is None:
+                break
+            await pilot.pause(0.05)
+        assert diff.current_diff is None
 
 
 async def test_footer_gates_by_row_kind(repo, tmp_path_factory, monkeypatch):
