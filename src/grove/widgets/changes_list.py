@@ -206,13 +206,22 @@ class ChangesListPanel(Vertical):
         self.query_one("#changes-legend", Static).update(themed_legend_text(current_theme))
         self._render_rows()
 
+    # files nest under their changelist header (only shown with >1 changelist),
+    # so the leading ●/◐ file mark aligns under the header name
+    _FILE_INDENT = "  "
+
     def _row_text(self, change: WorkingChange) -> Text:
-        return render_change(
+        text = render_change(
             change,
             change.path in self._selected,
             self.app.current_theme,
             partial=bool(self._hunk_marks.get(change.path)),
         )
+        if len(self._state.changelists) > 1:  # indent to show files inside a bucket
+            nested = Text(self._FILE_INDENT)
+            nested.append_text(text)
+            return nested
+        return text
 
     def _change_for(self, path: str) -> WorkingChange | None:
         return next((c for c in self._changes if c.path == path), None)
@@ -222,15 +231,16 @@ class ChangesListPanel(Vertical):
         return [c.path for c in self._changes if self._state.list_of(c.path) == name]
 
     def _header_text(self, name: str, group_paths: list[str]) -> Text:
-        """A changelist header row: a group mark (● all files marked, ◐ some),
-        the name, its file count, and an (active) tag."""
+        """A changelist header row. A leading ▾ chevron (not the file ●/◐ mark)
+        marks it as a container, the group's marked-count shows as ``marked/total``
+        (so the file mark can't be confused for it), and the active bucket carries
+        an (active) tag. Files nest under it via ``_row_text``'s indent."""
         primary = theme.primary_style(self.app.current_theme)
         total = len(group_paths)
         marked = sum(1 for path in group_paths if path in self._selected)
-        symbol = "● " if total and marked == total else "◐ " if marked else "  "
-        text = Text(symbol, style=primary)
+        text = Text("▾ ", style=primary)
         text.append(name, style="bold")
-        text.append(f"  ({total})", style="dim")
+        text.append(f"  {marked}/{total}", style="dim")
         if name == self._state.active_changelist:
             text.append("  (active)", style=primary)
         return text

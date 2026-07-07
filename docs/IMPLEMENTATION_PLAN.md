@@ -161,7 +161,12 @@ session. If nothing deviated, write "as planned".
     priority binding (beats the DataTable's own `select_cursor`, falls through on file
     rows); file-mutation keys gate off on a header row. Marks stay the commit mechanism
     (commit routing reads `_selected`, grouping-independent); `space` on a header marks
-    the whole bucket. 15 new tests in `tests/test_changelists.py` (8 pure-state incl.
+    the whole bucket. Header/file rows are rendered distinctly (a follow-up after the
+    first cut looked too alike in-app): headers open with a `▾` chevron and a
+    `marked/total` count (`_header_text`), file rows are indented under them
+    (`_FILE_INDENT`, multi-list only) and keep the `●`/`◐` mark — no background color
+    relied on, so both stay legible on the `$primary` cursor row. 16 new tests in
+    `tests/test_changelists.py` (8 pure-state incl.
     round-trip/normalize/prune + 7 UI incl. headers-appear, assignment-survives-refresh,
     group-commit-only-those-files, delete-falls-files-back, footer-gates-by-row-kind, and
     git-status-byte-identical). README + CLAUDE.md updated. Full suite 406 green, ruff
@@ -658,9 +663,14 @@ repo is never affected; all refusal paths tested; suite green.
   in `check_action` by row kind, with `refresh_bindings()` from the highlight handler;
   the file-mutation keys (`t`/`u`/`i`/`z`/file-`x`) gate off on a header row so the
   context is unambiguous.
+  A header row opens with a `▾` chevron and shows its selection as a `marked/total`
+  count; file rows are indented under their header (`_FILE_INDENT`, multi-list only)
+  and keep the `●`/`◐` file mark — so headers and files are never confused, and the
+  chevron/indent stay legible on the `$primary` cursor row (no background color relied
+  on).
 - **Commit scope.** Marks stay the commit mechanism (commit routing reads `_selected`,
   independent of grouping); convenience: `space` on a header row marks/unmarks the
-  whole group (the header shows `●`/`◐`/blank for all/some/none marked). The commit
+  whole group. The commit
   message prefill with the active changelist's name was **descoped** — the plan marked
   it optional, and prefilling text the user must delete (the default "Changes" isn't a
   useful message) is intrusive.

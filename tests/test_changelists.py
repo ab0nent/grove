@@ -160,6 +160,29 @@ async def test_new_changelist_adds_headers(repo, tmp_path_factory, monkeypatch):
         assert ("file", "a.txt") in panel._rows
 
 
+async def test_header_and_file_rendering_are_distinct(repo, tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+    (repo / "a.txt").write_text("edited\n")  # M — marked by default
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = await _open(app, pilot, 1)
+        panel._on_move_new("a.txt", "wip")
+        await pilot.pause(0.1)
+        table = panel.query_one(DataTable)
+
+        # header: a ▾ chevron and a marked/total count — not the file ●/◐ mark
+        header = table.get_cell(panel._HEADER_PREFIX + "wip", "file").plain
+        assert header.startswith("▾ ")
+        assert "wip" in header and "1/1" in header
+        assert "●" not in header and "◐" not in header
+
+        # file: indented under its header, still carrying the ● file mark
+        cell = table.get_cell("a.txt", "file").plain
+        assert cell.startswith(panel._FILE_INDENT)
+        assert "●" in cell and "a.txt" in cell
+
+
 async def test_move_file_survives_refresh(repo, tmp_path_factory, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
     (repo / "a.txt").write_text("edited\n")
