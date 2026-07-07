@@ -104,16 +104,26 @@ def test_split_layout_pairs_lines():
     assert left.strip() == "" and "appended" in right
 
 
+def test_renderer_marks_selected_hunk_headers():
+    diff = parse_diff(PY_DIFF)
+    renderer = DiffRenderer("x.py", marked={0}, mark_style="#d97757")
+    lines = renderer.unified(diff)
+    offsets = renderer.hunk_offsets
+    assert lines[offsets[0]].plain.startswith("● ")  # first hunk marked
+    assert lines[offsets[1]].plain.startswith("  ")  # second hunk unmarked
+
+
 def test_renderer_records_hunk_offsets():
     diff = parse_diff(PY_DIFF)
     renderer = DiffRenderer("x.py")
     lines = renderer.unified(diff)
     assert len(renderer.hunk_offsets) == 2
-    assert all(lines[offset].plain.startswith("@@") for offset in renderer.hunk_offsets)
+    # hunk headers now carry a leading mark cell (● / two spaces) for partial commits
+    assert all(lines[offset].plain.lstrip().startswith("@@") for offset in renderer.hunk_offsets)
     split_lines = renderer.split(diff, width=120)
     assert len(renderer.hunk_offsets) == 2
     assert all(
-        split_lines[offset].plain.startswith("@@") for offset in renderer.hunk_offsets
+        split_lines[offset].plain.lstrip().startswith("@@") for offset in renderer.hunk_offsets
     )
 
 

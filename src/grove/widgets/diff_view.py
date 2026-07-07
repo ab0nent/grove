@@ -5,18 +5,37 @@ from __future__ import annotations
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Vertical
+from textual.message import Message
 from textual.theme import Theme
 from textual.widgets import RichLog
 
 from grove.git.diff import FileDiff, parse_diff
 from grove.git.models import BlameLine, WorkingChange
 from grove.git.service import GitError, GitService
+from grove.ui import theme
 from grove.widgets.diff_render import HUNK_NAV_BINDINGS, DiffRenderer, HunkNavigation
 
 
 class DiffPanel(HunkNavigation, Vertical):
-    BINDINGS = HUNK_NAV_BINDINGS
+    BINDINGS = [
+        *HUNK_NAV_BINDINGS,
+        Binding("space", "mark_hunk", "Mark hunk",
+                tooltip="Mark or unmark the hunk under the top of the view for a partial commit"),
+    ]
+
+    class HunkSelectionChanged(Message):
+        """The user toggled a hunk mark; carries the file's full mark set and
+        its current hunk count so the file list can show ●/◐ and the commit can
+        route whole vs partial files."""
+
+        def __init__(self, path: str, marked: set[int], total: int) -> None:
+            self.path = path
+            self.marked = marked
+            self.total = total
+            super().__init__()
+
     def __init__(self, git: GitService) -> None:
         super().__init__()
         self.git = git
@@ -26,6 +45,13 @@ class DiffPanel(HunkNavigation, Vertical):
         self.annotate = False
         self._blame: dict[int, BlameLine] | None = None
         self._resize_timer = None
+        # hunk indices marked for a partial commit of the shown file; the
+        # authoritative copy lives in ChangesListPanel, this mirrors it for
+        # rendering and toggling
+        self._marked: set[int] = set()
+        # the shown file's commit intent, applied to _marked once its diff loads
+        self._pending_selected = False
+        self._pending_partial: set[int] | None = None
 
     def compose(self) -> ComposeResult:
         yield RichLog(highlight=False, markup=False, auto_scroll=False, wrap=False)
@@ -72,8 +98,68 @@ class DiffPanel(HunkNavigation, Vertical):
         if self.current_diff is not None:
             self._render_diff(self.current_diff)
 
-    def show_change(self, change: WorkingChange) -> None:
+    def show_change(
+        self,
+        change: WorkingChange,
+        *,
+        selected: bool = False,
+        partial: set[int] | None = None,
+    ) -> None:
+        """Load a file's diff. *selected* / *partial* carry its commit intent
+        (whole-file marked, or a specific partial hunk set), applied to the hunk
+        marks once the diff — and thus the hunk count — is known."""
+        self._pending_selected = selected
+        self._pending_partial = partial
         self._load(change)
+
+    def action_mark_hunk(self) -> None:
+        if self.current_diff is None or self._change is None or not self._hunk_offsets:
+            return
+        index = self._current_hunk_index()
+        if index is None:
+            return
+        if index in self._marked:
+            self._marked.discard(index)
+        else:
+            self._marked.add(index)
+        log = self.query_one(RichLog)
+        y = round(log.scroll_y)  # _render_diff scrolls home; keep the reader in place
+        self._render_diff(self.current_diff)
+        log.scroll_to(y=y, animate=False)
+        # the file list owns the authoritative marks and decides ●/◐ inclusion
+        self.post_message(
+            self.HunkSelectionChanged(
+                self._change.path, set(self._marked), len(self.current_diff.hunks)
+            )
+        )
+
+    def _current_hunk_index(self) -> int | None:
+        """The hunk whose region contains the top of the viewport — the same
+        'current hunk' notion the n/p navigation scrolls between."""
+        if not self._hunk_offsets:
+            return None
+        y = round(self.query_one(RichLog).scroll_y)
+        index = 0
+        for i, offset in enumerate(self._hunk_offsets):
+            if offset <= y:
+                index = i
+            else:
+                break
+        return index
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "mark_hunk":
+            # only hunk-markable diffs: a tracked, non-conflicted, non-binary
+            # file with hunks (an untracked file has no hunks against HEAD —
+            # it commits whole from the file list)
+            if not self._hunk_offsets or self._change is None:
+                return None
+            if self._change.status in ("?", "U"):
+                return None
+            if self.current_diff is None or self.current_diff.is_binary:
+                return None
+            return True
+        return super().check_action(action, parameters)
 
     def on_resize(self, event: events.Resize) -> None:
         # split-mode column widths depend on the panel width; re-render after resizes
@@ -88,6 +174,7 @@ class DiffPanel(HunkNavigation, Vertical):
     def show_empty(self) -> None:
         self.current_diff = None
         self._change = None
+        self._marked = set()
         self._hunk_offsets = []
         self.border_title = "Diff"
         log = self.query_one(RichLog)
@@ -106,6 +193,15 @@ class DiffPanel(HunkNavigation, Vertical):
         self.current_diff = diff
         self._change = change
         self._blame = None
+        # apply the pending commit intent now that the hunk count is known:
+        # an explicit partial set wins, else a whole-file mark selects all hunks
+        total = len(diff.hunks)
+        if self._pending_partial is not None:
+            self._marked = {i for i in self._pending_partial if 0 <= i < total}
+        elif self._pending_selected:
+            self._marked = set(range(total))
+        else:
+            self._marked = set()
         added, removed = diff.stats
         self.border_title = f"{change.path}  [+{added} −{removed}]"
         if self.annotate:
@@ -130,6 +226,8 @@ class DiffPanel(HunkNavigation, Vertical):
                 blame=blame,
                 dark=self.app.current_theme.dark if dark is None else dark,
                 theme_name=self.app.theme,
+                marked=self._marked,
+                mark_style=theme.primary_style(self.app.current_theme),
             )
             width = log.size.width - 2 if log.size.width > 10 else 120
             for line in renderer.render(diff, self.mode, width):

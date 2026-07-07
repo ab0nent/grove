@@ -25,7 +25,7 @@ mutation is its own dedicated method (`switch_branch`, `create_branch`,
 `delete_branch`, `delete_remote_branch`, `rename_branch`, `rebase_branch`, `merge_branch`, `stash_push`, `stash_apply`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `ignore_files`,
 `delete_files`,
-`rollback_files`, `commit_changes`, `cherry_pick`, `revert_commit`, `undo_commit`,
+`rollback_files`, `commit_changes`, `commit_hunks`, `cherry_pick`, `revert_commit`, `undo_commit`,
 `amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `fetch_prune`) that runs plain git
 with no force
 flags, so git
@@ -265,8 +265,9 @@ Commit: whenever there are changes, a commit section appears below the file list
 a message editor with Commit and Commit and Push buttons (and a Generate button
 that drafts the message with AI when AI is enabled; `ctrl+g` does the same). A
 legend between the file list and the editor explains the status colors (modified /
-added / deleted / renamed / typechange / untracked / conflict) and the `●` mark (marked files go
-into the commit or stash; unmarked files are skipped). `c` jumps into the editor, `ctrl+s`
+added / deleted / renamed / typechange / untracked / conflict) and the marks: `●` a
+whole file, `◐` only some of its hunks (marked files go into the commit or stash;
+unmarked files are skipped). `c` jumps into the editor, `ctrl+s`
 commits, `escape` returns to the file list. The commit takes exactly the marked
 files — since tracked changes are marked by default, that is "everything except
 untracked" until you adjust the marks; untracked files are committed only when
@@ -274,6 +275,17 @@ explicitly marked (added and committed in one step), and with nothing marked the
 commit refuses. Only the chosen files end up in the commit (`git commit --only`);
 conflicted files are refused. The new commit shows up in the Log tab immediately.
 Commit and Push runs the same commit, then the usual push confirmation prompt.
+
+Hunk-level commit (JetBrains' partial commit): in the diff panel, `space` marks or
+unmarks the hunk at the top of the view for a tracked file — a whole-file `●`
+starts with every hunk marked, and unmarking some turns the file `◐` (only those
+hunks will be committed); unmarking every hunk drops the file from the commit,
+marking every hunk again makes it whole. Committing a `◐` file commits just its
+marked hunks and leaves the rest as an ongoing working-tree change. This never
+opens the real index or introduces a staging area: the partial tree is built in a
+throwaway temp index for that one commit only (see the write contract below). If
+the file changed since the hunks were marked, the commit refuses cleanly and asks
+you to re-select.
 
 Stash: in Local Changes, `s` stashes the marked files (or everything, untracked
 included, if none are marked) after prompting for an optional message (with AI

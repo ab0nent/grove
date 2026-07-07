@@ -190,8 +190,14 @@ class DiffRenderer:
         *,
         dark: bool = True,
         theme_name: str = "",
+        marked: set[int] | None = None,
+        mark_style: str = "",
     ) -> None:
         self.hunk_offsets: list[int] = []
+        # hunk indices marked for a partial commit — rendered with a ● on the
+        # hunk header, the Local Changes file-list convention
+        self._marked = marked or set()
+        self._mark_style = mark_style
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
@@ -222,12 +228,24 @@ class DiffRenderer:
 
     # ----- unified ---------------------------------------------------------
 
+    def _hunk_header(self, index: int, header: str) -> Text:
+        """The hunk-header bar, prefixed with a ● when the hunk is marked for a
+        partial commit. The base style carries the header background so the ●
+        (in *mark_style*) sits on the same bar."""
+        text = Text(style=self._palette.hunk_style)
+        if index in self._marked:
+            text.append("● ", style=self._mark_style)
+        else:
+            text.append("  ")
+        text.append(header)
+        return text
+
     def unified(self, diff: FileDiff) -> list[Text]:
         self.hunk_offsets = []
         out: list[Text] = []
-        for hunk in diff.hunks:
+        for index, hunk in enumerate(diff.hunks):
             self.hunk_offsets.append(len(out))
-            out.append(Text(hunk.header, style=self._palette.hunk_style))
+            out.append(self._hunk_header(index, hunk.header))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):
                     emphasis = self._emphasis(segment)
@@ -266,9 +284,9 @@ class DiffRenderer:
         annotation_width = self.annotation_width if self._blame is not None else 0
         column = max(24, (width - 3 - annotation_width) // 2)
         out: list[Text] = []
-        for hunk in diff.hunks:
+        for index, hunk in enumerate(diff.hunks):
             self.hunk_offsets.append(len(out))
-            out.append(Text(hunk.header, style=self._palette.hunk_style))
+            out.append(self._hunk_header(index, hunk.header))
             for segment in hunk_segments(hunk):
                 if isinstance(segment, Run):
                     emphasis = self._emphasis(segment)

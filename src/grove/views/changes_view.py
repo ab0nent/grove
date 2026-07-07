@@ -93,7 +93,17 @@ class ChangesView(Horizontal):
 
     def on_changes_list_panel_file_selected(self, message: ChangesListPanel.FileSelected) -> None:
         message.stop()
-        self.query_one(DiffPanel).show_change(message.change)
+        # carry the file's commit intent so the diff shows the right ● hunk marks
+        selected, partial = self.query_one(ChangesListPanel).hunk_intent(message.change.path)
+        self.query_one(DiffPanel).show_change(message.change, selected=selected, partial=partial)
+
+    def on_diff_panel_hunk_selection_changed(
+        self, message: DiffPanel.HunkSelectionChanged
+    ) -> None:
+        message.stop()
+        self.query_one(ChangesListPanel).set_hunk_selection(
+            message.path, message.marked, message.total
+        )
 
     def on_changes_list_panel_emptied(self, message: ChangesListPanel.Emptied) -> None:
         message.stop()

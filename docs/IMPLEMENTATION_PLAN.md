@@ -90,7 +90,7 @@ session. If nothing deviated, write "as planned".
     the container lays them out side by side. 5 new tests in `tests/test_badges.py`
     (1 git-layer counts + dirty/stash label + ahead strip + detached). Full suite 377
     green, ruff clean.
-- [ ] **Step 6 — Hunk-level commit**
+- [x] **Step 6 — Hunk-level commit**
   - [x] 6a — git layer (`hunk_patch`, `commit_hunks`) · done: 2026-07-06 ·
     commit/PR: branch `feat/hunk-commit-git` · notes: mostly as planned. New pure
     `src/grove/git/patch.py` (`split_file_diff` + `hunk_patch`) slices selected
@@ -110,7 +110,35 @@ session. If nothing deviated, write "as planned".
     untracked-in-selections, stale index, conflicted path). CLAUDE.md contract
     paragraph updated; README deferred to 6b (no UI/key yet). Full suite 387 green,
     ruff clean.
-  - [ ] 6b — UI (hunk marks in DiffPanel, commit wiring) · done: — · commit/PR: — · notes: —
+  - [x] 6b — UI (hunk marks in DiffPanel, commit wiring) · done: 2026-07-07 ·
+    commit/PR: branch `feat/hunk-commit-ui` · notes: mostly as planned. `DiffPanel`
+    gained a `space` binding (`action_mark_hunk`, gated in `check_action` on a
+    tracked/non-`U`/non-binary diff with hunks) that toggles the hunk at the top of
+    the view — it preserves scroll across the re-render (`_render_diff` scrolls home,
+    so `action_mark_hunk` restores `scroll_y`) — flags marked hunks with a `●` on the
+    header (`DiffRenderer` gained `marked`/`mark_style`; the ● sits on the header's
+    own background), and posts `DiffPanel.HunkSelectionChanged(path, marked, total)`.
+    `ChangesView` forwards it to `ChangesListPanel.set_hunk_selection`, which owns the
+    authoritative `self._hunk_marks: dict[str, set[int]]`. **Deviation from the plan's
+    ownership sketch:** rather than a separate diff-fingerprint tracker, marking/
+    unmarking is *normalized against `total` at toggle time* — a genuine partial
+    (`0 < marked < total`) is the only state stored in `_hunk_marks` (renders `◐`,
+    keeps the file in `_selected`); marking every hunk falls back to a whole-file `●`
+    (key popped), unmarking every hunk drops the file from the commit (like unchecking
+    it). So the presence of a `_hunk_marks` key *is* "partial", and commit routing
+    needs no per-path hunk-count state. `_apply_status` still drops a path's marks when
+    it leaves the list or changes status (the conservative reset), and a file-list
+    `space` clears any partial (whole-file toggle overrides). `hunk_intent` feeds the
+    diff panel each file's `selected`/`partial` on load (a whole-file `●` shows every
+    hunk marked). Commit wiring in `on_commit_panel_commit_requested` splits committable
+    targets into `commit_hunks(selections, full_paths)` when any file has partial marks,
+    else the unchanged `commit_changes`; `_after_commit` (shared by `_commit`/
+    `_commit_partial`) clears `_hunk_marks`. Legend gained the `◐` entry. 4 new tests
+    (`tests/test_hunk_commit_ui.py`: partial-marker render, set_hunk_selection
+    normalization, mark-one-hunk-and-commit end-to-end incl. real-index-empty +
+    working-tree-keeps-the-rest; plus a `DiffRenderer` marked-header test in
+    `tests/test_diff_render.py`, and updated the hunk-offset test for the new mark
+    prefix). README + CLAUDE.md updated. Full suite 391 green, ruff clean.
 - [ ] **Step 7 — Local-only changelists**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 8 — Commit checks**
@@ -519,15 +547,28 @@ helper, **6b** UI.
   non-binary): toggles the hunk whose offset region contains the current scroll
   position (the same "current hunk" notion `_scroll_to_hunk` uses). Marked state
   renders as the `●` mark (the Local Changes convention) on the hunk header line —
-  re-render via the existing `_render_diff` with a `marked: set[int]` passed to
-  `DiffRenderer`.
+  re-render via the existing `_render_diff` with a `marked: set[int]`/`mark_style`
+  passed to `DiffRenderer` (the ● sits on the header's own background). **As built,**
+  `action_mark_hunk` restores `scroll_y` after the re-render, since `_render_diff`
+  scrolls home. The diff panel posts `DiffPanel.HunkSelectionChanged(path, marked,
+  total)` on each toggle; `ChangesView` forwards it to
+  `ChangesListPanel.set_hunk_selection`, and passes each file's intent (`hunk_intent`)
+  back into `DiffPanel.show_change(..., selected=, partial=)` on load so a whole-file
+  `●` starts with every hunk marked.
 - **State ownership.** `ChangesListPanel` keeps `self._hunk_marks: dict[str, set[int]]`
-  keyed by path. Cleared for a path whenever its diff fingerprint changes (hunk count
-  or file status changed on refresh — conservative reset is correct; a stale
-  selection must never silently commit the wrong hunk; `commit_hunks`' apply failure
-  is the backstop). A file with a partial hunk selection shows a distinct mark in the
-  file list (e.g. `◐` instead of `●`) so the commit scope is visible at a glance;
-  update the `#changes-legend`.
+  keyed by path (authoritative; `DiffPanel._marked` mirrors it for the shown file).
+  **As built,** a toggle is normalized against the file's hunk `total` at the moment
+  it happens (`set_hunk_selection`), so `_hunk_marks` holds an entry *only* for a
+  genuine partial (`0 < marked < total`): the presence of a key means "partial" and
+  commit routing needs no separate hunk-count fingerprint. Marking every hunk pops the
+  key (whole-file `●`); unmarking every hunk pops it and drops the file from
+  `_selected` (out of the commit). `_apply_status` still drops a path's marks whenever
+  it leaves the list or changes status (the conservative reset — a stale selection
+  must never silently commit the wrong hunk; `commit_hunks`' apply failure is the
+  backstop), and the file-list `space` clears a path's partial marks (a whole-file
+  toggle overrides them). A partial-selection file shows `◐` instead of `●` in the
+  file list so the commit scope is visible at a glance; the `#changes-legend` documents
+  both marks.
 - **Commit wiring.** The `CommitRequested` handler: if every involved file is either
   fully marked or untracked-marked → existing `commit_changes`. If any file has a
   partial hunk selection → `commit_hunks(selections, full_paths, message)`. Commit

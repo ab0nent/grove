@@ -48,7 +48,10 @@ def legend_text() -> Text:
     """Two-line key for the file list: what the colors mean, what a mark means."""
     text = Text()
     text.append("● ", style=theme.PRIMARY)
-    text.append("in commit/stash · space (un)selects\n", style="dim")
+    text.append("whole file · ", style="dim")
+    text.append("◐ ", style=theme.PRIMARY)
+    text.append("some hunks in commit/stash · space (un)selects, mark hunks in the diff\n",
+                style="dim")
     for index, (status, word) in enumerate(LEGEND_STATUSES):
         if index:
             text.append(" ")
@@ -58,8 +61,12 @@ def legend_text() -> Text:
 
 def themed_legend_text(current_theme: Theme) -> Text:
     text = Text()
-    text.append("● ", style=theme.primary_style(current_theme))
-    text.append("in commit/stash · space (un)selects\n", style="dim")
+    primary = theme.primary_style(current_theme)
+    text.append("● ", style=primary)
+    text.append("whole file · ", style="dim")
+    text.append("◐ ", style=primary)
+    text.append("some hunks in commit/stash · space (un)selects, mark hunks in the diff\n",
+                style="dim")
     for index, (status, word) in enumerate(LEGEND_STATUSES):
         if index:
             text.append(" ")
@@ -71,7 +78,10 @@ def themed_legend_text(current_theme: Theme) -> Text:
 
 
 def render_change(
-    change: WorkingChange, selected: bool = False, current_theme: Theme | None = None
+    change: WorkingChange,
+    selected: bool = False,
+    current_theme: Theme | None = None,
+    partial: bool = False,
 ) -> Text:
     path = PurePosixPath(change.path)
     primary = theme.primary_style(current_theme) if current_theme else theme.PRIMARY
@@ -80,7 +90,9 @@ def render_change(
         if current_theme
         else STATUS_STYLES.get(change.status, "")
     )
-    text = Text("● " if selected else "  ", style=primary)
+    # ◐ = only some hunks of this file are in the commit; ● = the whole file
+    marker = "◐ " if partial else "● " if selected else "  "
+    text = Text(marker, style=primary)
     text.append(path.name, style=status_style)
     parent = str(path.parent)
     if parent != ".":
@@ -135,6 +147,11 @@ class ChangesListPanel(Vertical):
         # paths the user explicitly unmarked — tracked files are marked by
         # default (JetBrains-style), so refreshes must not re-mark these
         self._unmarked: set[str] = set()
+        # per-path partial hunk selection (Step 6): the hunk indices to commit
+        # for a file whose diff the user marked hunk-by-hunk. A key is present
+        # only for a genuine partial (0 < selected < total); such a file is
+        # always in _selected and renders ◐. Reset conservatively on refresh.
+        self._hunk_marks: dict[str, set[int]] = {}
         self._loaded = False
 
     def compose(self) -> ComposeResult:
@@ -163,15 +180,18 @@ class ChangesListPanel(Vertical):
         self.query_one("#changes-legend", Static).update(themed_legend_text(current_theme))
         self._render_rows()
 
+    def _row_text(self, change: WorkingChange) -> Text:
+        return render_change(
+            change,
+            change.path in self._selected,
+            self.app.current_theme,
+            partial=bool(self._hunk_marks.get(change.path)),
+        )
+
     def _render_rows(self) -> None:
         table = self.query_one(DataTable)
-        current_theme = self.app.current_theme
         for change in self._changes:
-            table.update_cell(
-                change.path,
-                "file",
-                render_change(change, change.path in self._selected, current_theme),
-            )
+            table.update_cell(change.path, "file", self._row_text(change))
 
     @work(exclusive=True)
     async def refresh_status(self) -> None:
@@ -205,26 +225,29 @@ class ChangesListPanel(Vertical):
         table = self.query_one(DataTable)
         row = table.cursor_row
         previous_path = self._changes[row].path if 0 <= row < len(self._changes) else None
+        old_status = {change.path: change.status for change in self._changes}
+        new_status = {change.path: change.status for change in changes}
         self._changes = changes
         # tracked changes are marked by default (JetBrains-style checkboxes);
         # untracked files stay unmarked unless the user explicitly marks them,
         # and explicit unmarks survive refreshes
-        self._unmarked &= {change.path for change in changes}
+        self._unmarked &= new_status.keys()
         self._selected = {
             change.path
             for change in changes
             if change.status != "?" and change.path not in self._unmarked
         } | (self._selected & {change.path for change in changes if change.status == "?"})
+        # drop partial hunk selections whose file left the list or changed
+        # status — a stale selection must never silently commit the wrong hunk
+        # (commit_hunks' apply failure is the final backstop)
+        self._hunk_marks = {
+            path: hunks
+            for path, hunks in self._hunk_marks.items()
+            if path in new_status and new_status[path] == old_status.get(path)
+        }
         table.clear()
         for change in changes:
-            table.add_row(
-                render_change(
-                    change,
-                    change.path in self._selected,
-                    self.app.current_theme,
-                ),
-                key=change.path,
-            )
+            table.add_row(self._row_text(change), key=change.path)
         if not changes:
             self.post_message(self.Emptied())
             self.screen.refresh_bindings()  # every file key gates off with the list empty
@@ -273,6 +296,8 @@ class ChangesListPanel(Vertical):
         change = self._selected_change()
         if change is None:
             return
+        # a whole-file toggle overrides any partial hunk selection
+        self._hunk_marks.pop(change.path, None)
         if change.path in self._selected:
             self._selected.discard(change.path)
             self._unmarked.add(change.path)
@@ -280,14 +305,38 @@ class ChangesListPanel(Vertical):
             self._selected.add(change.path)
             self._unmarked.discard(change.path)
         table = self.query_one(DataTable)
-        table.update_cell(
-            change.path,
-            "file",
-            render_change(change, change.path in self._selected, self.app.current_theme),
-        )
+        table.update_cell(change.path, "file", self._row_text(change))
         if table.cursor_row < len(self._changes) - 1:  # advance for fast marking
             table.move_cursor(row=table.cursor_row + 1, animate=False)
         # marks feed the status gates too (an action targets marked files first)
+        self.screen.refresh_bindings()
+
+    def hunk_intent(self, path: str) -> tuple[bool, set[int] | None]:
+        """The commit intent for a file's diff panel: whether the whole file is
+        marked, and its partial hunk selection if any — so the diff panel can
+        show the right ● hunk marks when it loads the file."""
+        return path in self._selected, self._hunk_marks.get(path)
+
+    def set_hunk_selection(self, path: str, marked: set[int], total: int) -> None:
+        """Record the diff panel's hunk toggle. A genuine partial (0 < marked <
+        total) keeps the file in the commit as ◐; marking every hunk falls back
+        to a whole-file ● (no partial patch needed); unmarking every hunk drops
+        the file from the commit — the same as unchecking it in the list."""
+        if marked and len(marked) < total:
+            self._hunk_marks[path] = set(marked)
+            self._selected.add(path)
+            self._unmarked.discard(path)
+        else:
+            self._hunk_marks.pop(path, None)
+            if marked:  # all hunks marked → commit the whole file
+                self._selected.add(path)
+                self._unmarked.discard(path)
+            else:  # nothing marked → file out of the commit
+                self._selected.discard(path)
+                self._unmarked.add(path)
+        change = next((c for c in self._changes if c.path == path), None)
+        if change is not None:
+            self.query_one(DataTable).update_cell(path, "file", self._row_text(change))
         self.screen.refresh_bindings()
 
     def _targets(self, statuses: set[str]) -> list[str]:
@@ -456,7 +505,14 @@ class ChangesListPanel(Vertical):
         if not targets:
             self.notify("Nothing to commit — mark files with space", timeout=3)
             return
-        self._commit(targets, event.message, push=event.push)
+        # files with a partial hunk selection go through commit_hunks; the rest
+        # (whole files, incl. untracked) commit as-is
+        selections = {p: sorted(self._hunk_marks[p]) for p in targets if self._hunk_marks.get(p)}
+        if selections:
+            full_paths = [p for p in targets if p not in selections]
+            self._commit_partial(selections, full_paths, event.message, push=event.push)
+        else:
+            self._commit(targets, event.message, push=event.push)
 
     def on_commit_panel_generate_requested(self, event: CommitPanel.GenerateRequested) -> None:
         event.stop()
@@ -491,8 +547,29 @@ class ChangesListPanel(Vertical):
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git commit")
             return
+        self._after_commit(len(paths), push=push)
+
+    @work(exclusive=True, group="file-mutate")
+    async def _commit_partial(
+        self,
+        selections: dict[str, list[int]],
+        full_paths: list[str],
+        message: str,
+        *,
+        push: bool = False,
+    ) -> None:
+        try:
+            await self.git.commit_hunks(selections, full_paths, message)
+        except GitError as error:
+            self.notify(error.stderr.strip() or str(error), severity="error", title="git commit")
+            return
+        self._after_commit(len(selections) + len(full_paths), push=push)
+
+    def _after_commit(self, count: int, *, push: bool) -> None:
         self.query_one(CommitPanel).clear_message()
-        count = len(paths)
+        # the committed hunks are gone; any remaining hunks come back fresh on
+        # the next status, so a stale partial selection must not linger
+        self._hunk_marks.clear()
         self.notify(f"Committed {count} file{'s' if count != 1 else ''}", timeout=3)
         self.refresh_status()
         # a commit moves HEAD — reload the repo-side panes right away instead
