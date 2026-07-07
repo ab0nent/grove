@@ -10,7 +10,8 @@ per-file housekeeping of local changes (``track_files``, ``untrack_files``,
 (``commit_changes``, ``commit_hunks``), history editing on the current branch
 (``cherry_pick``, ``revert_commit``, ``undo_commit``, ``amend_message``,
 ``amend_date``, ``squash_commits``), and remote sync of the current branch
-with its upstream (``pull``, ``push``, ``fetch_prune``).
+with its upstream (``pull``, ``push``, ``push_up_to``, ``force_push``,
+``fetch_prune``).
 Every other git
 call goes through ``_run``, which rejects any subcommand not on the read-only
 allowlist — so the guarantee holds no matter what the UI layer does. New
@@ -431,6 +432,39 @@ class GitService:
             )
         remote, _, remote_branch = upstream.partition("/")
         await self._exec("push", remote, f"{full}:refs/heads/{remote_branch}")
+
+    async def force_push(self) -> None:
+        """Force-push the current branch to its upstream, safely leased — a
+        sanctioned mutation (see module docstring) and the *only* one that ever
+        passes force flags. It is offered by the UI in exactly one place: after
+        a plain ``push`` was rejected as a non-fast-forward, behind a
+        strongly-worded double confirmation.
+
+        The push is always ``git push --force-with-lease --force-if-includes``
+        — **never a bare ``--force``**, no repository or refspec arguments, so
+        it only ever updates the current branch's own upstream:
+
+        - ``--force-with-lease`` makes git refuse the push when the remote has
+          moved past what our remote-tracking ref last saw, so a force-push can
+          overwrite *only* remote commits we have already fetched and looked at
+          — never commits published since our last fetch.
+        - ``--force-if-includes`` additionally refuses when our remote-tracking
+          ref was advanced by a background fetch whose commits our local
+          history has not actually integrated, closing the lease's blind spot
+          against a fetch that ran between our review and this push.
+
+        Both guards can still be legitimately overwritten by a fetch-then-push,
+        so the caller must fetch (Grove's ``fetch_prune``) and re-inspect after
+        a lease refusal rather than retry blindly. A detached HEAD is refused
+        (there is no branch to push) and a branch with no upstream is refused
+        (there is nothing to force past — plain ``push`` publishes a new
+        branch)."""
+        branch = await self.current_branch()
+        if branch.endswith("(detached)"):
+            raise GitError(("push",), 1, "refusing to force-push a detached HEAD")
+        if await self.upstream_of_head() is None:
+            raise GitError(("push",), 1, "refusing to force-push: the branch has no upstream")
+        await self._exec("push", "--force-with-lease", "--force-if-includes")
 
     async def fetch_prune(self) -> str:
         """Update remote-tracking refs and drop the ones whose upstream

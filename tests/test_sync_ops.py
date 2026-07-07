@@ -264,6 +264,58 @@ async def test_push_up_to_refuses_non_fast_forward(repo):
     assert rev(origin, "main") == remote_head  # remote history untouched
 
 
+# --- force push, leased (Step 10) ---
+
+
+def _diverged_from_origin(repo):
+    """Push a commit to origin, then rewind and commit differently locally, so
+    the local branch has diverged from ``origin/main`` (which our remote-tracking
+    ref still points at). Returns the local head sha."""
+    commit_file(repo, "n.txt", "remote\n", "remote work")
+    git(repo, "push", "origin", "main")  # origin/main + tracking see this commit
+    git(repo, "reset", "--hard", "HEAD~1")  # drop it locally
+    commit_file(repo, "o.txt", "local\n", "local work")  # diverge from origin/main
+    return rev(repo)
+
+
+async def test_force_push_overwrites_diverged_remote(repo):
+    origin = make_origin(repo)
+    local_head = _diverged_from_origin(repo)
+    with pytest.raises(GitError):
+        await GitService(repo).push()  # plain push refused (non-fast-forward)
+    await GitService(repo).force_push()
+    assert rev(origin, "main") == local_head  # remote now equals local; its commit gone
+
+
+async def test_force_push_lease_refuses_when_remote_moved_since_fetch(repo):
+    origin = make_origin(repo)
+    _diverged_from_origin(repo)
+    # someone advances origin/main out of band, past what our tracking ref saw
+    clone = repo.parent / f"{repo.name}-fclone"
+    git(repo, "clone", str(origin), str(clone))
+    commit_file(clone, "x.txt", "x\n", "sneaky remote work")
+    git(clone, "push", "origin", "main")
+    remote_head = rev(origin, "main")
+    with pytest.raises(GitError):  # lease refusal — our tracking ref is stale
+        await GitService(repo).force_push()
+    assert rev(origin, "main") == remote_head  # remote untouched
+
+
+async def test_force_push_refuses_detached_head(repo):
+    make_origin(repo)
+    git(repo, "checkout", "--detach")
+    with pytest.raises(GitError, match="detached"):
+        await GitService(repo).force_push()
+
+
+async def test_force_push_refuses_without_upstream(repo):
+    make_origin(repo)
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    with pytest.raises(GitError, match="no upstream"):
+        await GitService(repo).force_push()
+
+
 async def test_push_up_to_ui_flow(repo):
     origin = make_origin(repo)
     commit_file(repo, "a.txt", "a\n", "first outgoing")
@@ -469,6 +521,56 @@ async def test_push_publish_flow_needs_second_confirmation(repo):
         )
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: rev(origin, "topic") == rev(repo))
+
+
+async def test_force_push_ui_double_confirm_flow(repo):
+    origin = make_origin(repo)
+    local_head = _diverged_from_origin(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        # upstream exists → the outgoing preview is shown first
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        await pilot.press("p")  # confirm the preview → the plain push is rejected
+        # first force-push confirmation
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "OVERWRITES" in app.screen.summary,
+        )
+        await pilot.press("enter")
+        # second, stronger confirmation
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "discarded for everyone" in app.screen.summary,
+        )
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: rev(origin, "main") == local_head)
+        await pilot.pause(0.3)  # let the post-push refresh_all settle
+
+
+async def test_force_push_ui_cancel_at_first_modal(repo):
+    origin = make_origin(repo)
+    _diverged_from_origin(repo)
+    remote_head = rev(origin, "main")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        await pilot.press("p")
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "OVERWRITES" in app.screen.summary,
+        )
+        await pilot.press("escape")  # cancel before any force-push
+        await pilot.pause(0.3)
+        assert rev(origin, "main") == remote_head  # remote untouched
 
 
 async def test_checkout_remote_branch_creates_local_tracking(repo):

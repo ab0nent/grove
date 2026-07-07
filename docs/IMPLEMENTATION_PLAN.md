@@ -217,8 +217,25 @@ session. If nothing deviated, write "as planned".
     (5 git-layer: pushes-only-up-to-selected, refuses detached/no-upstream/
     non-ancestor/non-fast-forward; 2 UI: end-to-end flow + gated-off-on-pushed-commit).
     README + CLAUDE.md contract updated. Full suite 425 green, ruff clean.
-- [ ] **Step 10 — Force push (with lease)**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 10 — Force push (with lease)**
+  - done: 2026-07-07 · commit/PR: branch `feat/force-push-lease` · notes: as planned.
+    Git layer added `force_push()` (sanctioned mutation, bypasses the allowlist via
+    `_exec`): refuses a detached HEAD and a branch with no upstream, then runs
+    `git push --force-with-lease --force-if-includes` — no bare `--force`, no
+    repository/refspec args, so it only ever updates the current branch's own
+    upstream. Module docstring's remote-sync list gained `force_push`. UI: no standing
+    key — `BranchTreePanel._push` detects a non-fast-forward rejection
+    (`_is_non_fast_forward`: stderr matches `non-fast-forward`/`fetch first`/`[rejected]`)
+    and calls `_offer_force_push`, a two-`ConfirmModal` flow (first names the overwrite,
+    second spells out upstream commits discarded for everyone) → `_do_force_push`, which
+    appends a "fetch (f) and re-inspect" hint to the error notification on a lease
+    refusal (stderr matches `stale info`/`rejected`/`force-if-includes`). History-rewrite
+    refusals unchanged. 6 new tests in `tests/test_sync_ops.py` (4 git-layer:
+    overwrites-diverged-remote, lease-refuses-when-remote-moved-since-fetch,
+    refuses-detached/no-upstream; 2 UI: double-confirm end-to-end + cancel-at-first-modal;
+    shared `_diverged_from_origin` helper). CLAUDE.md contract + README safety story
+    updated (the "no force-push" absolutes become "the single leased `force_push`").
+    Full suite 431 green, ruff clean.
 - [ ] **Step 11 — Conflict resolution**
   - [ ] 11a — keep-conflicts + resolve primitives · done: — · commit/PR: — · notes: —
   - [ ] 11b — continue/abort lifecycle UI · done: — · commit/PR: — · notes: —
