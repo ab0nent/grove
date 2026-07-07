@@ -275,8 +275,10 @@ files (which keep the `●`/`◐` mark); on a header,
 it; existing files stay in the bucket they are already shown in (switching active
 never sweeps files around), `m` renames it,
 `x` deletes it (its files fall back to the active bucket — nothing on disk is
-touched), and `space` marks or unmarks the whole group at once. With a single
-changelist there are no headers — the file list looks exactly as before. Marks
+touched), and `space` marks or unmarks the whole group at once. With more than one
+changelist the headers stay visible even when there are no changes, so you can still
+see and manage your changelists; with a single changelist there are no headers — the
+file list looks exactly as before, and empty when the tree is clean. Marks
 stay the commit mechanism: a changelist only groups and lets you mark a bucket in
 one keystroke; the commit still takes exactly the marked files. Assignments persist
 per repo in a small state file under `$XDG_CONFIG_HOME/grove/state/` (never inside
