@@ -194,8 +194,29 @@ session. If nothing deviated, write "as planned".
     4 UI: passing-proceeds, no-modal-when-unconfigured, failing-cancel-blocks-and-
     shows-output, failing-commit-anyway-lands). README + CLAUDE.md updated.
     Full suite 417 green, ruff clean.
-- [ ] **Step 9 — Push up to here**
-  - done: — · commit/PR: — · notes: —
+- [x] **Step 9 — Push up to here**
+  - done: 2026-07-07 · commit/PR: branch `feat/push-up-to-here` · notes: mostly as
+    planned. Git layer added `push_up_to(sha)` (sanctioned mutation, bypasses the
+    allowlist via `_exec`), refusing a detached HEAD and a branch with no upstream,
+    validating ancestry, resolving `<remote>/<branch>` from `git rev-parse
+    --abbrev-ref @{u}`, and running `git push <remote> <full-sha>:refs/heads/<branch>`
+    — no force flags. `outgoing_commits` gained an optional `tip` param (default
+    `HEAD`) so the preview can be scoped to `@{u}..<sha>`. **Deviation:** the ancestry
+    check uses `merge-base <sha> HEAD == <sha>` equality (through the read-only
+    `_run`) rather than the plan's `git merge-base --is-ancestor`, because
+    `--is-ancestor` carries its yes/no result only in the exit code (empty stdout
+    either way, indistinguishable through `_run`) — the equality form yields a clear
+    "not an ancestor" refusal message. `merge-base` added to `READONLY_COMMANDS`.
+    UI: `CommitGraphPanel` gained `Binding("P", ...)` (key_display `shift+p`), a
+    `_refresh_push_state` worker (kicked from `_reload`) caching `_has_upstream` and
+    the unpushed `_outgoing_shas` set, a `check_action` gate (upstream exists +
+    commit in `@{u}..HEAD`), and `_begin_push_up_to` which reuses Step 3's
+    `OutgoingScreen(..., up_to=sha)` as the confirmation → `_mutate(push_up_to)`.
+    `OutgoingScreen` gained an `up_to` kwarg (scopes the preview and titles it "Push
+    <branch> up to <short> → <upstream>"). 7 new tests in `tests/test_sync_ops.py`
+    (5 git-layer: pushes-only-up-to-selected, refuses detached/no-upstream/
+    non-ancestor/non-fast-forward; 2 UI: end-to-end flow + gated-off-on-pushed-commit).
+    README + CLAUDE.md contract updated. Full suite 425 green, ruff clean.
 - [ ] **Step 10 — Force push (with lease)**
   - done: — · commit/PR: — · notes: —
 - [ ] **Step 11 — Conflict resolution**
@@ -761,9 +782,13 @@ push beyond `--delete`, so the contract text changes deliberately.
 - **Git layer.** `push_up_to(self, sha: str) -> None` — explicit sanctioned mutation:
   - Refuse a detached HEAD (reuse the `push` guard) and a branch with no upstream
     (this flow never publishes; plain `push` owns that).
-  - Validate `sha` is on the first-parent history of the current branch and an
-    ancestor of HEAD: `git merge-base --is-ancestor <sha> HEAD` (read; add
-    `merge-base` to `READONLY_COMMANDS` if absent).
+  - Validate `sha` is an ancestor of HEAD (a commit on the current branch's
+    history). **Implemented (deviation):** `git merge-base <sha> HEAD == <sha>`
+    equality through the read-only `_run` — the plan's `git merge-base
+    --is-ancestor <sha> HEAD` carries its yes/no result only in the exit code
+    (empty stdout either way, indistinguishable through `_run`), so the equality
+    form is used instead to yield a clear "not an ancestor" refusal. `merge-base`
+    added to `READONLY_COMMANDS`.
   - Resolve the upstream's remote and branch from
     `git rev-parse --abbrev-ref @{u}` → `<remote>/<branch>`.
   - Run `git push <remote> <sha>:refs/heads/<branch>` — **no force flags ever**; git

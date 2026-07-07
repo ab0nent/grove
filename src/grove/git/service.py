@@ -52,6 +52,7 @@ READONLY_COMMANDS = frozenset(
         "branch",
         "rev-parse",
         "rev-list",
+        "merge-base",
         "blame",
         "stash",
     }
@@ -376,6 +377,60 @@ class GitService:
             await self._exec("push", "--set-upstream", "origin", branch)
         else:
             await self._exec("push")
+
+    async def push_up_to(self, sha: str) -> None:
+        """Push the current branch's commits up to and including *sha* to its
+        upstream — JetBrains' "Push up to here" — a sanctioned mutation (see
+        module docstring). Publishing commits is outward-facing, so the UI must
+        confirm (via the Outgoing preview scoped to ``@{u}..<sha>``) before
+        calling it.
+
+        This is the one refspec push beyond ``delete_remote_branch``'s
+        single-branch ``--delete``, and it is deliberately constrained so it can
+        only ever *fast-forward* one branch:
+
+        - **No force flags, ever.** git itself refuses a non-fast-forward,
+          exactly like plain ``push``, so remote history can never be rewritten
+          from Grove.
+        - The push target is the fully-qualified ``refs/heads/<branch>`` of the
+          branch's own upstream, resolved from ``git rev-parse --abbrev-ref
+          @{u}`` (``<remote>/<branch>``), so it can only ever update that one
+          branch ref — never a differently-named or additional ref.
+        - *sha* must be an ancestor of HEAD (a commit already on the current
+          branch's history): validated with ``merge-base`` before the push, so
+          the flow can never publish a commit the current branch doesn't
+          contain.
+
+        A detached HEAD is refused (there is no branch to push) and a branch
+        with no upstream is refused (this flow never publishes — plain ``push``
+        owns that, behind its own confirmation)."""
+        branch = await self.current_branch()
+        if branch.endswith("(detached)"):
+            raise GitError(("push",), 1, "refusing to push up to a commit on a detached HEAD")
+        upstream = await self.upstream_of_head()
+        if upstream is None:
+            raise GitError(
+                ("push",), 1, "refusing to push up to a commit: the branch has no upstream"
+            )
+        # sha must resolve to a commit and be an ancestor of HEAD — a commit on
+        # the current branch's history. (merge-base(sha, HEAD) == sha ⇔ sha is
+        # an ancestor of HEAD; a clean read through _run, unlike --is-ancestor
+        # whose result is carried only in the exit code — deviation from the
+        # plan's --is-ancestor, chosen so the check yields a clear refusal.)
+        full = (
+            await self._run(
+                "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", ok_returncodes=(0, 1)
+            )
+        ).strip()
+        if not full:
+            raise GitError(("push",), 1, f"unknown commit {sha}")
+        base = (await self._run("merge-base", full, "HEAD")).strip()
+        if base != full:
+            raise GitError(
+                ("push",), 1, f"{sha[:8]} is not an ancestor of HEAD — cannot push up to it"
+            )
+        remote, _, remote_branch = upstream.partition("/")
+        await self._exec("push", remote, f"{full}:refs/heads/{remote_branch}")
 
     async def fetch_prune(self) -> str:
         """Update remote-tracking refs and drop the ones whose upstream
@@ -944,13 +999,16 @@ class GitService:
             return None
         return output.strip() or None
 
-    async def outgoing_commits(self) -> list[Commit]:
+    async def outgoing_commits(self, tip: str = "HEAD") -> list[Commit]:
         """Commits on the current branch not yet on its upstream
-        (``@{u}..HEAD``), newest first — the push preview. A pure read reusing
-        ``log``; empty when there is no upstream or nothing is outgoing."""
+        (``@{u}..<tip>``), newest first — the push preview. A pure read reusing
+        ``log``; empty when there is no upstream or nothing is outgoing. *tip*
+        defaults to ``HEAD`` (a full push preview); "Push up to here" passes the
+        selected commit's sha to preview only the commits up to and including
+        it (``@{u}..<sha>``)."""
         if await self.upstream_of_head() is None:
             return []
-        return await self.log("@{u}..HEAD", limit=500)
+        return await self.log(f"@{{u}}..{tip}", limit=500)
 
     async def divergence(
         self, local: str = "HEAD", remote: str = "@{u}"

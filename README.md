@@ -26,7 +26,7 @@ mutation is its own dedicated method (`switch_branch`, `create_branch`,
 `stash_restore_files`, `stash_drop`, `track_files`, `untrack_files`, `ignore_files`,
 `delete_files`,
 `rollback_files`, `commit_changes`, `commit_hunks`, `cherry_pick`, `revert_commit`, `undo_commit`,
-`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `fetch_prune`) that runs plain git
+`amend_message`, `amend_date`, `squash_commits`, `pull`, `push`, `push_up_to`, `fetch_prune`) that runs plain git
 with no force
 flags, so git
 itself refuses to clobber conflicting uncommitted changes; every method is also
@@ -47,6 +47,9 @@ files and the exact terminal commands to redo the operation by hand. Pushing lik
 remote history can't be rewritten from Grove. The one push that removes anything is
 `delete_remote_branch` (`git push <remote> --delete <branch>`), which can only ever
 delete a single branch whose remote-tracking ref exists — never overwrite or publish.
+"Push up to here" (`push_up_to`, `git push <remote> <sha>:refs/heads/<branch>`) is the
+only other refspec push: it fast-forwards the branch's own upstream to a commit the
+branch already contains (validated with `merge-base`), still with no force flags.
 The operations git has nothing (or nothing complete) to refuse for — stash
 deletion, deleting untracked files, rolling back changes, undoing a commit,
 force-deleting an unmerged branch, deleting a remote branch, rebasing, merging,
@@ -166,8 +169,9 @@ tree *Rename* offers itself for local branches only,
 *Checkout* for any branch that isn't checked out (never tags),
 *Rebase*/*Merge* never for tags or the current branch; in the commit graph *Undo*/*Edit
 msg*/*Date* appear only with the HEAD commit selected, *Cherry-pick*/*Revert*
-never on a merge, and *Squash* only when the selected run actually ends at
-HEAD; the Stash keys hide with no stash selected. While you type in a search or
+never on a merge, *Squash* only when the selected run actually ends at
+HEAD, and *Push up to here* only on an unpushed commit of a branch that has an
+upstream; the Stash keys hide with no stash selected. While you type in a search or
 filter field or the commit message editor, the letter keys are text, so the
 footer drops them too.
 Quitting always asks for confirmation first: `q`, `Escape` (when nothing
@@ -357,6 +361,15 @@ the commits from HEAD down to the selected one into a single commit, prompting f
 message prefilled with the combined messages (the working tree and index are
 untouched; the squash keeps HEAD's author). Commits that are already on a remote
 branch are refused.
+
+`shift+p` on any unpushed commit pushes the current branch's commits *up to and
+including* that one to its upstream (JetBrains' "Push up to here") — the same
+Outgoing preview as a full push, scoped to `@{u}..<commit>`, is the confirmation.
+It is a plain push with no force flags: git refuses a non-fast-forward exactly
+like a normal push, and it can only ever fast-forward the branch's own upstream
+to a commit the branch already contains. The key is offered only on a commit that
+is not yet on the upstream (and never on a detached HEAD or a branch with no
+upstream).
 
 Press `d` on a branch or tag in the tree to compare it with HEAD: a modal shows the
 commits that exist only on that ref and the only-in-HEAD count. The files pane

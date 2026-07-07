@@ -4,9 +4,12 @@ import subprocess
 
 import pytest
 
+from textual.widgets import DataTable
+
 from grove.app import GroveApp
 from grove.git.service import GitError, GitService, ReadOnlyViolation
 from grove.widgets.branch_tree import BranchTreePanel
+from grove.widgets.commit_graph import CommitGraphPanel
 from grove.widgets.confirm_modal import ConfirmModal
 from grove.widgets.outgoing_screen import OutgoingScreen
 from tests.conftest import git
@@ -197,6 +200,112 @@ async def test_readonly_guard_blocks_sync_commands(repo):
     for args in (("push",), ("pull",), ("fetch",)):
         with pytest.raises(ReadOnlyViolation):
             await service._run(*args)
+
+
+# --- push up to here (Step 9) ---
+
+
+async def test_push_up_to_pushes_only_up_to_selected_commit(repo):
+    origin = make_origin(repo)
+    commit_file(repo, "a.txt", "a\n", "first")
+    commit_file(repo, "b.txt", "b\n", "second")
+    commit_file(repo, "c.txt", "c\n", "third")
+    middle = rev(repo, "HEAD~1")  # the "second" commit
+    head = rev(repo)
+    await GitService(repo).push_up_to(middle)
+    assert rev(origin, "main") == middle  # remote advanced only to the middle commit
+    assert rev(repo) == head  # local HEAD untouched
+    # the newest commit is still unpushed
+    outgoing = await GitService(repo).outgoing_commits()
+    assert [c.subject for c in outgoing] == ["third"]
+
+
+async def test_push_up_to_refuses_detached_head(repo):
+    make_origin(repo)
+    commit_file(repo, "a.txt", "a\n", "first")
+    sha = rev(repo)
+    git(repo, "checkout", "--detach")
+    with pytest.raises(GitError, match="detached"):
+        await GitService(repo).push_up_to(sha)
+
+
+async def test_push_up_to_refuses_without_upstream(repo):
+    commit_file(repo, "a.txt", "a\n", "first")  # no remote at all
+    sha = rev(repo)
+    with pytest.raises(GitError, match="no upstream"):
+        await GitService(repo).push_up_to(sha)
+
+
+async def test_push_up_to_refuses_non_ancestor(repo):
+    origin = make_origin(repo)
+    remote_head = rev(origin, "main")
+    git(repo, "checkout", "-b", "side")
+    commit_file(repo, "s.txt", "s\n", "on side")
+    side_sha = rev(repo)
+    git(repo, "checkout", "main")
+    with pytest.raises(GitError, match="not an ancestor"):
+        await GitService(repo).push_up_to(side_sha)
+    assert rev(origin, "main") == remote_head  # remote untouched
+
+
+async def test_push_up_to_refuses_non_fast_forward(repo):
+    origin = make_origin(repo)
+    # advance origin/main from a second clone so the remote is ahead of local
+    clone = repo.parent / f"{repo.name}-clone"
+    git(repo, "clone", str(origin), str(clone))
+    commit_file(clone, "n.txt", "remote\n", "remote work")
+    git(clone, "push", "origin", "main")
+    remote_head = rev(origin, "main")
+    # local diverges and tries to push up to its own commit → non-fast-forward
+    commit_file(repo, "l.txt", "local\n", "local work")
+    sha = rev(repo)
+    with pytest.raises(GitError):
+        await GitService(repo).push_up_to(sha)
+    assert rev(origin, "main") == remote_head  # remote history untouched
+
+
+async def test_push_up_to_ui_flow(repo):
+    origin = make_origin(repo)
+    commit_file(repo, "a.txt", "a\n", "first outgoing")
+    commit_file(repo, "b.txt", "b\n", "second outgoing")
+    commit_file(repo, "c.txt", "c\n", "third outgoing")
+    middle = rev(repo, "HEAD~1")  # the "second" commit — row 1, newest first
+    head = rev(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = app.query_one(CommitGraphPanel)
+        table = panel.query_one(DataTable)
+        assert await _wait_for(pilot, lambda: table.row_count >= 3)
+        table.focus()
+        table.move_cursor(row=1, animate=False)  # the middle commit
+        assert await _wait_for(pilot, lambda: panel._has_upstream)
+        await pilot.press("P")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: bool(app.screen._commits))
+        await pilot.press("p")  # the preview is the confirmation
+        assert await _wait_for(pilot, lambda: rev(origin, "main") == middle)
+        assert rev(repo) == head  # local HEAD untouched
+        await pilot.pause(0.3)  # let the post-push refresh_all reload settle
+
+
+async def test_push_up_to_gated_off_on_pushed_commit(repo):
+    make_origin(repo)  # the base commit is already on origin/main
+    commit_file(repo, "a.txt", "a\n", "outgoing")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = app.query_one(CommitGraphPanel)
+        table = panel.query_one(DataTable)
+        assert await _wait_for(pilot, lambda: table.row_count >= 2)
+        table.focus()
+        assert await _wait_for(pilot, lambda: panel._has_upstream)
+        table.move_cursor(row=0, animate=False)  # the unpushed "outgoing" commit
+        await pilot.pause(0.1)
+        assert panel.check_action("push_up_to", ()) is True
+        table.move_cursor(row=1, animate=False)  # the base commit, already pushed
+        await pilot.pause(0.1)
+        assert panel.check_action("push_up_to", ()) is None
 
 
 # --- checkout of a remote branch (switch --guess) ---

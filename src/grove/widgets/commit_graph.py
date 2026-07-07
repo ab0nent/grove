@@ -140,6 +140,10 @@ class CommitGraphPanel(Vertical):
         Binding("s", "squash", "Squash",
                 tooltip="Squash the selected run of commits ending at HEAD into one "
                 "(unpushed commits only)"),
+        Binding("P", "push_up_to", "Push up to here", key_display="shift+p",
+                tooltip="Push the current branch's commits up to and including this one to "
+                "its upstream (asks to confirm; a plain push — git refuses a "
+                "non-fast-forward)"),
         Binding("g", "summarize", "[AI] Summarize",
                 tooltip="Summarize the selected commit with AI"),
     ]
@@ -163,6 +167,11 @@ class CommitGraphPanel(Vertical):
         self._resize_timer = None
         self._search_timer = None
         self._rendered_width = 0
+        # Push-up-to-here gate state, refreshed by _refresh_push_state on every
+        # reload: whether the current branch has an upstream, and the shas of the
+        # commits not yet on it (@{u}..HEAD — the unpushed run).
+        self._has_upstream = False
+        self._outgoing_shas: set[str] = set()
 
     def compose(self) -> ComposeResult:
         yield Input(
@@ -217,6 +226,7 @@ class CommitGraphPanel(Vertical):
         self.query_one(DataTable).clear()
         self.screen.refresh_bindings()  # the table is empty until load_more lands
         self.load_more()
+        self._refresh_push_state()  # recompute the push-up-to-here gate for this ref
 
     @work(exclusive=True)
     async def load_more(self) -> None:
@@ -280,6 +290,22 @@ class CommitGraphPanel(Vertical):
                 self.post_message(self.CommitSelected(self._rows[0].commit))
         # rows landing in a previously empty table don't move the cursor, so
         # no RowHighlighted fires — refresh the selection-gated keys explicitly
+        self.screen.refresh_bindings()
+
+    @work(group="push-state", exclusive=True)
+    async def _refresh_push_state(self) -> None:
+        """Recompute the push-up-to-here gate: an upstream must exist and the
+        selected commit must be unpushed (in @{u}..HEAD). Cheap enough to run on
+        every reload; refresh_bindings() then lets check_action read the cache."""
+        try:
+            upstream = await self.git.upstream_of_head()
+            outgoing = await self.git.outgoing_commits() if upstream else []
+        except GitError:
+            upstream, outgoing = None, []
+        if not self.is_mounted:
+            return
+        self._has_upstream = upstream is not None
+        self._outgoing_shas = {c.sha for c in outgoing}
         self.screen.refresh_bindings()
 
     def _add_table_row(self, table: DataTable, row: GraphRow, subject_width: int) -> None:
@@ -370,6 +396,13 @@ class CommitGraphPanel(Vertical):
             return True
         if action == "squash":
             return self._squashable() or None
+        if action == "push_up_to":
+            commit = self._selected_commit()
+            # an upstream must exist (this never publishes; a detached HEAD has
+            # none either), and the commit must be unpushed — in @{u}..HEAD
+            if commit is None or not self._has_upstream:
+                return None
+            return (commit.sha in self._outgoing_shas) or None
         return True
 
     def _squashable(self) -> bool:
@@ -646,6 +679,38 @@ class CommitGraphPanel(Vertical):
                 title="Squash",
             ),
             on_message,
+        )
+
+    def action_push_up_to(self) -> None:
+        commit = self._selected_commit()
+        if commit is not None:
+            self._begin_push_up_to(commit)
+
+    @work(group="history-mutate")
+    async def _begin_push_up_to(self, commit: Commit) -> None:
+        """Confirm via the Outgoing preview scoped to @{u}..<sha>, then push up
+        to (and including) the selected commit. Reuses Step 3's OutgoingScreen;
+        push_up_to itself is the sanctioned single-branch fast-forward push."""
+        try:
+            upstream = await self.git.upstream_of_head()
+        except GitError:
+            upstream = None
+        if upstream is None:
+            self.notify("The current branch has no upstream to push to", timeout=3)
+            return
+        branch = await self.git.current_branch()
+        from grove.widgets.outgoing_screen import OutgoingScreen
+
+        def on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._mutate(
+                    lambda: self.git.push_up_to(commit.sha),
+                    f"Pushed {branch} up to {commit.short_sha}",
+                    "push up to here",
+                )
+
+        self.app.push_screen(
+            OutgoingScreen(self.git, branch, upstream, up_to=commit.sha), on_confirm
         )
 
     @work(group="history-mutate")
