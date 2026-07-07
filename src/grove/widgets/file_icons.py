@@ -99,7 +99,7 @@ _EMOJI = {
     "pdf": "📕 ",
     "lock": "🔒 ",
     "text": "📄 ",
-    "git": "🙈 ",
+    "git": "🔀 ",
     "docker": "🐳 ",
     "make": "🔨 ",
     "readme": "📖 ",
@@ -128,7 +128,7 @@ _NERD = {
     "pdf": ("\uf1c1 ", "#b30b00"),         # nf-fa-file_pdf_o
     "lock": ("\uf023 ", "#8d8d8d"),        # nf-fa-lock
     "text": ("\uf15c ", None),             # nf-fa-file_text
-    "git": ("\ue702 ", "#f14e32"),         # nf-dev-git
+    "git": ("\uf1d3 ", "#f14e32"),         # nf-fa-git
     "docker": ("\uf308 ", "#458ee6"),      # nf-linux-docker
     "make": ("\uf0ad ", "#6d8086"),        # nf-fa-wrench
     "readme": ("\uf05a ", "#42a5f5"),      # nf-fa-info_circle

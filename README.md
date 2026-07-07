@@ -464,7 +464,7 @@ preserves the file's newline style; binary, non-UTF-8, and very large files
 are refused with a notification.
 
 Tree icons follow the file type — 🐍 Python, 📝 Markdown, 🔧 config files,
-🙈 git files, 📖 READMEs, and so on — and a provably empty folder is marked
+🔀 git files, 📖 READMEs, and so on — and a provably empty folder is marked
 with a dim `(empty)` suffix, so a collapsed folder tells you whether expanding
 it will show anything. The icons are emoji by default, which render in any
 terminal. With a [Nerd Font](https://www.nerdfonts.com/)-patched font you can
@@ -638,5 +638,4 @@ guarantee entirely: the shell is your own, Grove never types into it, and the
 editor only writes back exactly what you typed — neither goes through Grove's
 git layer.)
 Possible future polish: CI status column.
-
 

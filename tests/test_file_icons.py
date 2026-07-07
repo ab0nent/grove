@@ -18,7 +18,7 @@ def test_unknown_suffix_gets_the_default():
 
 
 def test_special_names_beat_suffixes_case_insensitively():
-    assert file_icon(".gitignore", nerd=False) == ("🙈 ", None)
+    assert file_icon(".gitignore", nerd=False) == ("🔀 ", None)
     assert file_icon("Dockerfile", nerd=False) == ("🐳 ", None)
     assert file_icon("Makefile", nerd=False) == ("🔨 ", None)
     # README.md is a readme, not a markdown file — any suffix, any case
@@ -31,7 +31,7 @@ def test_nerd_glyphs_carry_colors():
     assert icon == "\ue73c "
     assert color == "#ffbc03"
     icon, color = file_icon(".gitignore", nerd=True)
-    assert icon == "\ue702 "
+    assert icon == "\uf1d3 "
     assert color == "#f14e32"
 
 
