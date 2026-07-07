@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
-DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:3b"
+DEFAULT_OLLAMA_MODEL = "gemma4"
 DEFAULT_THEME = "Material"
 
 

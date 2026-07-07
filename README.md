@@ -521,7 +521,7 @@ into prompts you still review and confirm.
 Setup: install Ollama, then pull a small code model (the default):
 
 ```sh
-ollama pull qwen2.5-coder:3b
+ollama pull gemma4
 ```
 
 Then open the AI tab (`6`), tick **Use Ollama**, and set the address (press Enter in
