@@ -160,6 +160,9 @@ class GitService:
             "-C",
             str(self.repo_path),
             *args,
+            # Grove never feeds git's stdin; inheriting the TUI's would let a
+            # subcommand steal keystrokes from the alternate screen
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env={**os.environ, **env} if env else None,
@@ -186,8 +189,16 @@ class GitService:
         ``--no-guess`` pins the plain checkout to existing local branches.
         Both flags are passed explicitly so the behavior never depends on
         the user's ``checkout.guess`` config.
+
+        ``--end-of-options`` (here and in every mutation taking a ref name
+        positionally): ref names *can* be created starting with ``-`` (via
+        ``git update-ref``), so a hostile clone could present a branch named
+        like an option — the separator keeps such a name a ref, matching the
+        discipline the read-side methods already follow.
         """
-        await self._exec("switch", "--guess" if guess else "--no-guess", branch)
+        await self._exec(
+            "switch", "--guess" if guess else "--no-guess", "--end-of-options", branch
+        )
 
     async def create_branch(self, name: str, start_point: str | None = None) -> None:
         """Create branch *name* at *start_point* (HEAD when omitted) and check
@@ -205,7 +216,8 @@ class GitService:
             )
         args = ["switch", "--create", name]
         if start_point:
-            args.append(start_point)
+            # option-injection guard for the positional ref — see switch_branch
+            args += ["--end-of-options", start_point]
         await self._exec(*args)
 
     async def delete_branch(self, name: str, *, force: bool = False) -> None:
@@ -222,7 +234,8 @@ class GitService:
         args = ["branch", "--delete"]
         if force:
             args.append("--force")
-        await self._exec(*args, name)
+        # option-injection guard for the positional ref — see switch_branch
+        await self._exec(*args, "--end-of-options", name)
 
     async def delete_remote_branch(self, remote: str, branch: str) -> None:
         """Delete *branch* on *remote* (``git push <remote> --delete
@@ -256,7 +269,8 @@ class GitService:
                 ("push", "--delete"), 1,
                 f"refusing to delete: no remote-tracking ref {remote}/{branch}",
             )
-        await self._exec("push", remote, "--delete", branch)
+        # option-injection guard for the positional ref — see switch_branch
+        await self._exec("push", remote, "--delete", "--end-of-options", branch)
 
     async def rename_branch(self, old: str, new: str) -> None:
         """Rename local branch *old* to *new* (plain ``git branch --move``) —
@@ -271,7 +285,8 @@ class GitService:
             raise GitError(
                 ("branch", "--move"), 1, "refusing to rename to an empty branch name"
             )
-        await self._exec("branch", "--move", old, new)
+        # option-injection guard for the positional refs — see switch_branch
+        await self._exec("branch", "--move", "--end-of-options", old, new)
 
     async def _conflicted_paths(self) -> list[str]:
         """Paths currently in a conflicted (``U``) state — read *before* an
@@ -525,7 +540,8 @@ class GitService:
                 + ", ".join(pushed),
             )
         try:
-            await self._exec("rebase", onto)
+            # option-injection guard for the positional ref — see switch_branch
+            await self._exec("rebase", "--end-of-options", onto)
         except GitError as error:
             raise await self._on_conflict(
                 error, "rebase", onto, ("rebase", "--abort"), keep_conflicts
@@ -552,7 +568,8 @@ class GitService:
         if (await self.current_branch()).endswith("(detached)"):
             raise GitError(("merge",), 1, "refusing to merge onto a detached HEAD")
         try:
-            await self._exec("merge", "--no-edit", branch)
+            # option-injection guard for the positional ref — see switch_branch
+            await self._exec("merge", "--no-edit", "--end-of-options", branch)
         except GitError as error:
             raise await self._on_conflict(
                 error, "merge", branch, ("merge", "--abort"), keep_conflicts
@@ -711,8 +728,15 @@ class GitService:
         refused here. Git writes its progress and ``[deleted]`` lines to
         stderr, so stdout is usually empty; the caller relies on auto-refresh
         to reflect the pruned branches.
+
+        ``GIT_TERMINAL_PROMPT=0``: this is the one mutation that also runs
+        *unattended* (the auto-fetch timer), so a remote that wants
+        interactive credentials must fail fast — swallowed like any other
+        offline/auth error — instead of git prompting on ``/dev/tty``, which
+        would hang the background worker and scribble over the TUI.
+        Non-interactive credential helpers and SSH agents work as usual.
         """
-        return await self._exec("fetch", "--prune")
+        return await self._exec("fetch", "--prune", env={"GIT_TERMINAL_PROMPT": "0"})
 
     async def stash_push(
         self, paths: Sequence[str] | None = None, message: str | None = None
@@ -737,7 +761,7 @@ class GitService:
         succeeds). Plain ``apply``/``pop`` with no force flags: git itself
         refuses when uncommitted changes would be overwritten.
         """
-        await self._exec("stash", "pop" if drop else "apply", entry.ref)
+        await self._exec("stash", "pop" if drop else "apply", "--end-of-options", entry.ref)
 
     async def stash_restore_files(self, entry: StashEntry, paths: Sequence[str]) -> None:
         """Selective unstash: copy *paths* out of a stash into the working
@@ -1210,7 +1234,7 @@ class GitService:
         stashed changes are discarded outright. The UI must therefore confirm
         with the user before calling this.
         """
-        await self._exec("stash", "drop", entry.ref)
+        await self._exec("stash", "drop", "--end-of-options", entry.ref)
 
     async def _assert_is_head(self, sha: str, operation: str) -> None:
         head = (await self._run("rev-parse", "HEAD")).strip()
@@ -1248,7 +1272,7 @@ class GitService:
         with a ``pending=True`` ``ConflictError`` for the caller to resolve.
         """
         try:
-            await self._exec("cherry-pick", sha)
+            await self._exec("cherry-pick", "--end-of-options", sha)
         except GitError as error:
             raise await self._on_conflict(
                 error, "cherry-pick", sha[:8], ("cherry-pick", "--abort"), keep_conflicts
@@ -1266,7 +1290,7 @@ class GitService:
         resolve.
         """
         try:
-            await self._exec("revert", "--no-edit", sha)
+            await self._exec("revert", "--no-edit", "--end-of-options", sha)
         except GitError as error:
             raise await self._on_conflict(
                 error, "revert", sha[:8], ("revert", "--abort"), keep_conflicts

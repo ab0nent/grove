@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from grove.ai import AIError, AIService
+from grove.ai.service import is_local_url, ollama_url_error
 from grove.config import GroveConfig
 
 CONFIG = GroveConfig(ai_enabled=True, ollama_url="http://ollama.test", ollama_model="qwen2.5-coder:3b")
@@ -57,6 +58,36 @@ async def test_health_unreachable():
 
     health = await service(handler).health_check()
     assert not health.reachable and not health.model_present
+
+
+async def test_health_refuses_non_http_url():
+    # diffs are POSTed to this address: a hand-edited config with a non-http
+    # scheme must fail the health check (which gates every AI feature)
+    cfg = GroveConfig(ai_enabled=True, ollama_url="file:///etc", ollama_model="m")
+
+    def handler(request):  # pragma: no cover - must never be reached
+        raise AssertionError("request should not be sent")
+
+    health = await AIService(cfg, transport=httpx.MockTransport(handler)).health_check()
+    assert not health.reachable
+    assert "http" in health.detail
+
+
+def test_ollama_url_error_accepts_plain_http():
+    assert ollama_url_error("http://localhost:11434") is None
+    assert ollama_url_error("https://ollama.lan:11434") is None
+
+
+def test_ollama_url_error_refuses_other_schemes_and_hostless():
+    for url in ("file:///etc/passwd", "ftp://x", "localhost:11434", "http://", "", "http://["):
+        assert ollama_url_error(url) is not None
+
+
+def test_is_local_url_loopback_only():
+    for url in ("http://localhost:11434", "http://127.0.0.1", "http://127.1.2.3", "http://[::1]:1"):
+        assert is_local_url(url)
+    for url in ("http://ollama.lan", "http://192.168.1.5:11434", "http://["):
+        assert not is_local_url(url)
 
 
 async def test_commit_message_strips_code_fence():

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -25,6 +26,34 @@ _GENERATE_TIMEOUT = httpx.Timeout(60.0)
 
 class AIError(Exception):
     """Raised when a generation request fails (network error, bad status, empty reply)."""
+
+
+def ollama_url_error(url: str) -> str | None:
+    """Why *url* can't be used as the Ollama endpoint, or ``None`` when it can.
+
+    Diffs are posted to this address, so only plain ``http``/``https`` URLs
+    with a host are accepted — no other schemes, whatever httpx might make of
+    them. Checked both when the AI tab applies a URL and by ``health_check``,
+    so a hand-edited config file gets the same refusal.
+    """
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return "the Ollama address is not a valid URL"
+    if parts.scheme not in ("http", "https") or not host:
+        return "the Ollama address must be a full http:// or https:// URL"
+    return None
+
+
+def is_local_url(url: str) -> bool:
+    """True when *url* points at this machine (loopback) — used to warn that
+    diffs are about to leave it, never to block."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("localhost", "::1") or host.startswith("127.")
 
 
 @dataclass
@@ -87,6 +116,9 @@ class AIService:
     async def health_check(self) -> AIHealth:
         """Probe ``/api/tags``. Never raises — a failure becomes ``reachable=False`` so
         the UI can render a status line rather than crash."""
+        error = ollama_url_error(self.base_url)
+        if error is not None:
+            return AIHealth(False, False, error.capitalize())
         try:
             async with self._client(_HEALTH_TIMEOUT) as client:
                 response = await client.get("/api/tags")
