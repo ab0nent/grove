@@ -647,20 +647,41 @@ class BranchTreePanel(Vertical):
     async def _begin_push(self, branch: str) -> None:
         """Resolve the upstream, then confirm the push. With an upstream, show
         the JetBrains-style Outgoing preview (the commits/files about to be
-        pushed); on confirm run the unchanged ``_push``. Without one, keep the
-        plain ConfirmModal → publish flow ``_push`` already owns."""
+        pushed); on confirm run the unchanged ``_push``. Without one, show the
+        same preview in *publish* mode — the commits this branch would introduce
+        over the remote's default branch — and on confirm publish it with
+        ``--set-upstream``; when the remote's default branch can't be resolved
+        (no ``origin/HEAD``), fall back to the plain ConfirmModal → publish flow
+        ``_push`` already owns."""
         from grove.widgets.confirm_modal import ConfirmModal
+        from grove.widgets.outgoing_screen import OutgoingScreen
 
         try:
             upstream = await self.git.upstream_of_head()
         except GitError:
             upstream = None
 
-        def on_confirm(confirmed: bool | None) -> None:
-            if confirmed:
-                self._push(branch)
-
         if upstream is None:
+            base = await self.git.default_remote_branch()
+            if base is not None:
+                # publish preview: confirming it *is* the publish decision, so
+                # go straight to the --set-upstream push (no second modal)
+                def on_publish(result: str | None) -> None:
+                    if result == "push":
+                        self._push(branch, set_upstream=True)
+
+                self.app.push_screen(
+                    OutgoingScreen(
+                        self.git, branch, f"origin/{branch}", base=base
+                    ),
+                    on_publish,
+                )
+                return
+
+            def on_confirm(confirmed: bool | None) -> None:
+                if confirmed:
+                    self._push(branch)
+
             self.app.push_screen(
                 ConfirmModal(
                     f"Push {branch} to its upstream?\n\n"
@@ -670,7 +691,6 @@ class BranchTreePanel(Vertical):
                 on_confirm,
             )
             return
-        from grove.widgets.outgoing_screen import OutgoingScreen
 
         def on_outgoing(result: str | None) -> None:
             if result == "push":
@@ -732,10 +752,11 @@ class BranchTreePanel(Vertical):
         confirmations (the force-delete-unmerged-branch pattern) — never a bare
         ``--force``. Reached two ways: a plain push rejected as a
         non-fast-forward (``rejected=True``), or the Outgoing preview's Force
-        push key on a branch it showed as behind (``rejected=False`` — only the
-        first modal's opening line differs). The first confirmation names the
-        overwrite; the second spells out that commits on the upstream will be
-        discarded for everyone."""
+        push key (``rejected=False``). The wording adapts to whether the branch
+        is actually behind: when it is, upstream commits would be discarded and
+        both confirmations say so; when the branch is only ahead a force-push is
+        a plain fast-forward that loses nothing, so the confirmations say that
+        instead of crying wolf (git's lease still protects either way)."""
         from grove.widgets.confirm_modal import ConfirmModal
 
         try:
@@ -743,33 +764,60 @@ class BranchTreePanel(Vertical):
         except GitError:
             upstream = None
         upstream_label = upstream or f"origin/{branch}"
+        behind = 0
+        try:
+            div = await self.git.divergence("HEAD", "@{u}")
+            behind = div[1] if div else 0
+        except GitError:
+            pass
 
         def on_second(confirmed: bool | None) -> None:
             if confirmed:
                 self._do_force_push(branch)
 
+        if behind:
+            consequence = (
+                f"Commits on {upstream_label} that are not in your local branch "
+                "will be discarded for everyone."
+            )
+        else:
+            consequence = (
+                f"Your branch already contains everything on {upstream_label}, so "
+                "nothing is discarded — this just force-updates the remote ref."
+            )
+
         def on_first(confirmed: bool | None) -> None:
             if confirmed:
                 self.app.push_screen(
                     ConfirmModal(
-                        f"Really force-push {branch}?\n\n"
-                        f"Commits on {upstream_label} that are not in your local "
-                        "branch will be discarded for everyone.",
+                        f"Really force-push {branch}?\n\n{consequence}",
                         title="Force push",
                     ),
                     on_second,
                 )
 
-        situation = (
-            f"Push of {branch} was rejected — the upstream has moved on."
-            if rejected
-            else f"{branch} is behind {upstream_label} — a plain push would be rejected."
+        if rejected:
+            situation = f"Push of {branch} was rejected — the upstream has moved on."
+        elif behind:
+            situation = (
+                f"{branch} is {behind} commit{'s' if behind != 1 else ''} behind "
+                f"{upstream_label} — a plain push would be rejected."
+            )
+        else:
+            situation = (
+                f"{branch} is ahead of {upstream_label}; a plain push (p) would work "
+                "here without a force."
+            )
+        overwrite = (
+            "This OVERWRITES the remote branch with your local history "
+            "(safely leased, never a bare --force)."
+            if behind
+            else "This force-updates the remote branch (safely leased, never a bare "
+            "--force)."
         )
         self.app.push_screen(
             ConfirmModal(
-                f"{situation}\n\n"
-                f"Force push {branch}? This OVERWRITES the remote branch with your "
-                "local history (safely leased, never a bare --force).",
+                f"{situation}\n\nForce push {branch}? {overwrite}",
                 title="Force push",
             ),
             on_first,

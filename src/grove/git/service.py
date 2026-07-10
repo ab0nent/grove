@@ -1446,13 +1446,34 @@ class GitService:
             return None
         return output.strip() or None
 
-    async def outgoing_commits(self, tip: str = "HEAD") -> list[Commit]:
+    async def default_remote_branch(self, remote: str = "origin") -> str | None:
+        """The remote's default branch (e.g. ``origin/main``), resolved from the
+        ``refs/remotes/<remote>/HEAD`` symref via ``git rev-parse --abbrev-ref``.
+        ``None`` when it isn't set — that symref is created by ``git clone`` and
+        ``git remote set-head``, but not by a bare ``git remote add``. Used as
+        the base for the push preview when a branch has no upstream yet: the
+        commits it would publish are those in ``<default>..HEAD``. Read-only."""
+        try:
+            out = (await self._run("rev-parse", "--abbrev-ref", f"{remote}/HEAD")).strip()
+        except GitError:
+            return None
+        # when the symref is unset git may still echo the literal "<remote>/HEAD"
+        return None if not out or out.endswith("/HEAD") else out
+
+    async def outgoing_commits(
+        self, tip: str = "HEAD", *, base: str | None = None
+    ) -> list[Commit]:
         """Commits on the current branch not yet on its upstream
         (``@{u}..<tip>``), newest first — the push preview. A pure read reusing
         ``log``; empty when there is no upstream or nothing is outgoing. *tip*
         defaults to ``HEAD`` (a full push preview); "Push up to here" passes the
         selected commit's sha to preview only the commits up to and including
-        it (``@{u}..<sha>``)."""
+        it (``@{u}..<sha>``). When *base* is given (the publish preview for a
+        branch with no upstream), the range is ``<base>..<tip>`` instead — the
+        commits the branch would introduce over the remote's default branch —
+        and the upstream check is skipped, since there is none yet."""
+        if base is not None:
+            return await self.log(f"{base}..{tip}", limit=500)
         if await self.upstream_of_head() is None:
             return []
         return await self.log(f"@{{u}}..{tip}", limit=500)
@@ -1663,6 +1684,18 @@ class GitService:
         return [
             line for line in output.splitlines() if line.strip() and not line.endswith("/HEAD")
         ]
+
+    async def repo_root(self) -> Path:
+        """The work tree's top-level directory (``git rev-parse
+        --show-toplevel``). Its name is the project name shown in the status
+        strip; resolving the top level means Grove launched from a subdirectory
+        still names the project after its root, not the subdirectory. Falls back
+        to ``repo_path`` when git can't answer (e.g. a bare or absent repo)."""
+        try:
+            out = (await self._run("rev-parse", "--show-toplevel")).strip()
+        except GitError:
+            return self.repo_path
+        return Path(out) if out else self.repo_path
 
     async def current_branch(self) -> str:
         """Name of the checked-out branch, or ``"<sha> (detached)"`` on a detached HEAD."""

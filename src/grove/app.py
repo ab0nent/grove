@@ -438,6 +438,11 @@ class GroveApp(App):
         self.repo_path = repo_path
         self.git = GitService(repo_path)
         self.sub_title = str(repo_path)
+        # project name shown left of the branch in the status strip — the repo
+        # root folder's name (JetBrains-style). Seeded synchronously from the
+        # launch path so it shows at once; on_mount refines it to the git
+        # top-level so a subdirectory launch still names the project by its root
+        self._project_name = Path(repo_path).resolve().name
         self._repo_state: str | None = None
         self._worktree_state: str | None = None
         # ambient status-badge state (tab labels + right-docked strip), refreshed
@@ -464,8 +469,23 @@ class GroveApp(App):
         self.action_show_tab("tab-log")
         # show the status badges immediately — the first poll is 3s away
         self._refresh_badges()
+        self._refresh_project_name()
         if self.config.ai_enabled:
             self.refresh_ai_health()
+
+    @work(exclusive=True, group="project-name")
+    async def _refresh_project_name(self) -> None:
+        """Resolve the project name from the git top-level (once — it doesn't
+        change) and refresh the strip. The synchronous __init__ seed already
+        covers the common root launch; this corrects a subdirectory launch."""
+        try:
+            root = await self.git.repo_root()
+        except GitError:
+            return
+        name = root.name
+        if name and name != self._project_name:
+            self._project_name = name
+            self._update_status_strip()
 
     @work(exclusive=True, group="autofetch")
     async def _auto_fetch(self) -> None:
@@ -579,27 +599,42 @@ class GroveApp(App):
         self._update_status_strip()
 
     def _update_status_strip(self) -> None:
-        """Right-docked ambient strip: ``<branch> ↑ahead ↓behind`` (arrows only
-        when non-zero, brighter than the muted branch), or ``detached`` on a
-        detached HEAD. Reads the cached branch/divergence the poll refreshes."""
+        """Right-docked ambient strip: ``<project> <branch> ↑ahead ↓behind``
+        (project name brighter than the muted branch, arrows only when non-zero),
+        or ``<project> detached`` on a detached HEAD. Reads the cached
+        project/branch/divergence the poll and mount refresh."""
         from textual.css.query import NoMatches
 
         try:
             strip = self.query_one("#repo-status", Static)
         except NoMatches:
             return
+
+        def esc(value: str) -> str:
+            # a folder or branch name could contain a '[' that Content.from_markup
+            # would read as a tag; escape it (branch names can't, but the project
+            # name is an arbitrary directory name)
+            return value.replace("\\", "\\\\").replace("[", "\\[")
+
+        # the project name leads, in the brighter $text so it reads as the label
+        lead = [f"[$text]{esc(self._project_name)}[/]"] if self._project_name else []
+        # the branch and ahead/behind hang off it, muted; arrows only when non-zero
+        rest: list[str] = []
         branch = self._branch or ""
         if branch.endswith("(detached)"):
-            content = Content.from_markup("[$text-muted]detached[/] ")
+            rest.append("[$text-muted]detached[/]")
         else:
-            parts = [f"[$text-muted]{branch}[/]"] if branch else []
+            if branch:
+                rest.append(f"[$text-muted]{esc(branch)}[/]")
             ahead, behind = self._divergence or (0, 0)
             if ahead:
-                parts.append(f"[$success]↑{ahead}[/]")
+                rest.append(f"[$success]↑{ahead}[/]")
             if behind:
-                parts.append(f"[$warning]↓{behind}[/]")
-            content = Content.from_markup(" ".join(parts) + " ")
-        strip.update(content)
+                rest.append(f"[$warning]↓{behind}[/]")
+        # a dim vertical bar separates the project label from the branch, but
+        # only when both sides are present
+        segments = lead + ["[$text-muted]│[/]"] + rest if lead and rest else lead + rest
+        strip.update(Content.from_markup(" ".join(segments) + " "))
 
     @staticmethod
     def _tab_title(number: str, name: str) -> Content:

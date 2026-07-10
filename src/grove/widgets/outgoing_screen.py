@@ -10,6 +10,12 @@ that behind case (and never in "push up to here" mode, which is fast-forward
 only) ``shift+f`` dismisses ``"force"``, asking the caller to start the leased
 force-push flow — the same strongly-worded double confirmation the rejected
 plain push offers; the force write itself stays ``force_push``, untouched.
+
+A branch with no upstream yet gets the same preview in *publish* mode (pass a
+``base`` ref — the remote's default branch): it previews the commits the branch
+would introduce over that base (``<base>..HEAD``), titles itself "Publish", and
+on ``p`` the caller publishes with ``--set-upstream``. Force push is never
+offered in publish mode (there is no upstream to force).
 """
 
 from __future__ import annotations
@@ -99,15 +105,28 @@ class OutgoingScreen(ModalScreen[str | None]):
     """
 
     def __init__(
-        self, git: GitService, branch: str, upstream: str, *, up_to: str | None = None
+        self,
+        git: GitService,
+        branch: str,
+        upstream: str,
+        *,
+        up_to: str | None = None,
+        base: str | None = None,
     ) -> None:
         super().__init__()
         self.git = git
         self.branch = branch
+        # the target ref: the existing upstream, or (publish mode) the
+        # to-be-created origin/<branch> the confirm will --set-upstream to
         self.upstream = upstream
         # None → full push preview (@{u}..HEAD); a sha → "Push up to here",
         # scoping the preview and the resulting push to @{u}..<sha>.
         self.up_to = up_to
+        # publish mode: the branch has no upstream, so preview the commits it
+        # would introduce over the remote's default branch (<base>..HEAD) and
+        # confirm a --set-upstream publish instead of a plain push.
+        self.base = base
+        self._publish = base is not None
         self._commits: list[Commit] = []
         self._shown_files: list[FileChange] = []
         self._current_commit: Commit | None = None
@@ -127,7 +146,9 @@ class OutgoingScreen(ModalScreen[str | None]):
 
     def on_mount(self) -> None:
         container = self.query_one("#outgoing-modal", Vertical)
-        if self.up_to is not None:
+        if self._publish:
+            container.border_title = f"Publish {self.branch} → {self.upstream}"
+        elif self.up_to is not None:
             container.border_title = f"Push {self.branch} up to {self.up_to[:8]} → {self.upstream}"
         else:
             container.border_title = f"Push {self.branch} → {self.upstream}"
@@ -142,24 +163,44 @@ class OutgoingScreen(ModalScreen[str | None]):
         self._load()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "push" and (not self._loaded or not self._commits):
+        if action == "push" and not self._loaded:
+            return None
+        # publish always has something to do (it creates the remote branch),
+        # even with no commits over the base; a plain push needs commits
+        if action == "push" and not self._commits and not self._publish:
             return None  # nothing outgoing yet: only cancel is offered
         if action == "force_push" and not self._force_available():
             return None
         return True
 
     def _force_available(self) -> bool:
-        """Force push is offered only when a plain push would be refused: the
-        branch is behind its upstream. Never in "push up to here" mode — that
-        flow is fast-forward only (``push_up_to`` carries no force flags)."""
-        return bool(self._loaded and self._commits and self.up_to is None and self._behind)
+        """Force push is offered in the full-push preview whenever there is
+        something to push or the branch is behind — a force is most useful when
+        behind (a plain push would be refused), but it is always available so
+        the control is discoverable, not hidden until a push is rejected. Never
+        in "push up to here" mode, which is fast-forward only (``push_up_to``
+        carries no force flags), never in publish mode (there is no upstream to
+        force — ``force_push`` refuses one), and never when everything is up to
+        date (there is nothing to force)."""
+        return bool(
+            self._loaded
+            and self.up_to is None
+            and not self._publish
+            and (self._commits or self._behind)
+        )
 
     @work(exclusive=True)
     async def _load(self) -> None:
         tip = self.up_to or "HEAD"
         try:
-            self._commits = await self.git.outgoing_commits(tip)
-            div = await self.git.divergence(tip, "@{u}")
+            if self._publish:
+                # no upstream yet: preview what publishing would introduce over
+                # the remote's default branch; a new branch is never "behind"
+                self._commits = await self.git.outgoing_commits(base=self.base)
+                div = None
+            else:
+                self._commits = await self.git.outgoing_commits(tip)
+                div = await self.git.divergence(tip, "@{u}")
         except GitError as error:
             self.notify(error.stderr.strip() or str(error), severity="error", title="git push")
             return
@@ -175,14 +216,16 @@ class OutgoingScreen(ModalScreen[str | None]):
                 key=commit.sha,
             )
         count = len(self._commits)
-        summary = (
-            f"{count} outgoing commit{'s' if count != 1 else ''}"
-            if count
-            else "Everything up to date"
-        )
+        if self._publish:
+            summary = f"{count} commit{'s' if count != 1 else ''} to publish"
+        elif count:
+            summary = f"{count} outgoing commit{'s' if count != 1 else ''}"
+        else:
+            summary = "Everything up to date"
         if behind:
             summary += f" · ↓{behind} behind"
-        hint = "p to push · Esc to cancel"
+        verb = "publish" if self._publish else "push"
+        hint = f"p to {verb} · Esc to cancel"
         if self._force_available():
             hint = "p to push · shift+f to force push · Esc to cancel"
         self.query_one("#outgoing-modal", Vertical).border_subtitle = f"{summary} · {hint}"

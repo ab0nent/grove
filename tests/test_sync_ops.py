@@ -503,6 +503,9 @@ async def test_push_outgoing_cancel_does_not_push(repo):
 
 
 async def test_push_publish_flow_needs_second_confirmation(repo):
+    # fallback path: make_origin never sets origin/HEAD (a bare init + push
+    # doesn't), so the publish preview can't resolve a base and the plain
+    # ConfirmModal → publish flow is used instead
     origin = make_origin(repo)
     git(repo, "checkout", "-b", "topic")
     commit_file(repo, "t.txt", "topic\n", "topic work")
@@ -521,6 +524,53 @@ async def test_push_publish_flow_needs_second_confirmation(repo):
         )
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: rev(origin, "topic") == rev(repo))
+
+
+async def test_default_remote_branch(repo):
+    make_origin(repo)
+    assert await GitService(repo).default_remote_branch() is None  # unset by default
+    git(repo, "remote", "set-head", "origin", "main")
+    assert await GitService(repo).default_remote_branch() == "origin/main"
+
+
+async def test_outgoing_commits_over_base(repo):
+    make_origin(repo)
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t1.txt", "1\n", "topic one")
+    commit_file(repo, "t2.txt", "2\n", "topic two")
+    # the commits this branch introduces over origin/main, newest first
+    commits = await GitService(repo).outgoing_commits(base="origin/main")
+    assert [c.subject for c in commits] == ["topic two", "topic one"]
+
+
+async def test_publish_preview_shown_and_publishes(repo):
+    origin = make_origin(repo)
+    git(repo, "remote", "set-head", "origin", "main")  # origin/HEAD → origin/main
+    git(repo, "checkout", "-b", "topic")
+    commit_file(repo, "t.txt", "topic\n", "topic work")
+    head = rev(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        # no upstream + origin/HEAD resolvable → the publish preview, not a modal
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: app.screen._loaded)
+        assert app.screen._publish is True
+        # it previews the commits over origin/main
+        assert app.screen._commits and app.screen._commits[0].subject == "topic work"
+        # force push is never offered while publishing
+        assert app.screen.check_action("force_push", ()) is None
+        await pilot.press("p")  # the preview is the publish confirmation
+        assert await _wait_for(pilot, lambda: rev(origin, "topic") == head)
+        # the branch now tracks origin/topic (published with --set-upstream)
+        upstream = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "topic@{u}"],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        assert upstream == "origin/topic"
+        await pilot.pause(0.3)  # let the post-push refresh_all settle
 
 
 async def test_force_push_ui_double_confirm_flow(repo):
@@ -605,10 +655,13 @@ async def test_force_push_from_outgoing_preview(repo):
         await pilot.pause(0.3)  # let the post-push refresh_all settle
 
 
-async def test_outgoing_force_key_gated_off_when_not_behind(repo):
+async def test_force_push_from_outgoing_preview_when_ahead_only(repo):
+    # force push is always offered in the preview (not just when behind); for
+    # an ahead-only branch it is a plain fast-forward, so the confirmations say
+    # so instead of warning about discarded commits
     origin = make_origin(repo)
-    remote_head = rev(origin, "main")
-    commit_file(repo, "n.txt", "new\n", "new work")  # a plain fast-forward push
+    commit_file(repo, "n.txt", "new\n", "new work")  # ahead only, not behind
+    local_head = rev(repo)
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
         await pilot.pause(0.3)
@@ -616,13 +669,41 @@ async def test_outgoing_force_key_gated_off_when_not_behind(repo):
         await pilot.press("p")
         assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
         assert await _wait_for(pilot, lambda: app.screen._loaded)
+        assert app.screen.check_action("force_push", ()) is True  # offered even ahead-only
+        await pilot.press("F")
+        # first confirmation: honest ahead-only wording, no "OVERWRITES"/"discarded"
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal) and "ahead of" in app.screen.summary,
+        )
+        assert "OVERWRITES" not in app.screen.summary
+        await pilot.press("enter")
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "nothing is discarded" in app.screen.summary,
+        )
+        await pilot.press("enter")
+        # the leased force-push fast-forwards origin exactly like a plain push
+        assert await _wait_for(pilot, lambda: rev(origin, "main") == local_head)
+        await pilot.pause(0.3)  # let the post-push refresh_all settle
+
+
+async def test_outgoing_force_key_gated_off_when_up_to_date(repo):
+    make_origin(repo)  # main already on origin, nothing outgoing
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: app.screen._loaded)
+        # nothing to push and not behind → both push and force are inert
+        assert app.screen.check_action("push", ()) is None
         assert app.screen.check_action("force_push", ()) is None
-        await pilot.press("F")  # gated off: the key must be inert
+        await pilot.press("F")
         await pilot.pause(0.2)
         assert isinstance(app.screen, OutgoingScreen)  # no confirmation appeared
-        await pilot.press("escape")
-        await pilot.pause(0.2)
-        assert rev(origin, "main") == remote_head  # nothing pushed
 
 
 async def test_push_up_to_preview_never_offers_force(repo):

@@ -86,3 +86,34 @@ async def test_status_strip_detached_head(repo):
     async with app.run_test(size=(160, 48)):
         await app._poll_check()
         assert "detached" in _strip(app)
+
+
+async def test_status_strip_shows_project_name_left_of_branch(repo):
+    make_origin(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)):
+        await app._poll_check()
+        strip = _strip(app)
+        project = repo.resolve().name  # the repo root folder name
+        assert project in strip
+        # the project name leads, a │ delimiter, then the branch
+        assert strip.index(project) < strip.index("│") < strip.index("main")
+
+
+async def test_status_strip_project_name_shown_when_detached(repo):
+    git(repo, "checkout", "--detach", "HEAD")
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)):
+        await app._poll_check()
+        strip = _strip(app)
+        project = repo.resolve().name
+        assert project in strip and "detached" in strip
+        assert strip.index(project) < strip.index("detached")
+
+
+async def test_repo_root_names_project_from_toplevel(repo):
+    # launched from a subdirectory, the project name is still the repo root
+    sub = repo / "pkg" / "inner"
+    sub.mkdir(parents=True)
+    root = await GitService(sub).repo_root()
+    assert root.resolve() == repo.resolve()
