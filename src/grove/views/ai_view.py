@@ -19,6 +19,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Checkbox, Input, Select, Static
 
+from grove.ai.service import is_local_url, ollama_url_error
 from grove.config import GroveConfig
 from grove.ui import theme
 
@@ -107,16 +108,29 @@ class AIView(Vertical):
 
     def _apply(self) -> None:
         model = self.query_one("#ollama-model", Select).value
+        url = self.query_one("#ollama-url", Input).value.strip() or GroveConfig.ollama_url
+        # diffs are POSTed to this address — refuse anything that isn't a
+        # plain http(s) URL before it can be saved or probed
+        error = ollama_url_error(url)
+        if error is not None:
+            self.notify(error, severity="error", title="AI")
+            return
         # replace(), not GroveConfig(): this form only owns the AI fields, and
         # rebuilding from scratch would silently reset every other setting
         # (e.g. nerd_font_icons) to its default on save
         config = replace(
             self.app.config,
             ai_enabled=self.query_one("#ollama-enabled", Checkbox).value,
-            ollama_url=self.query_one("#ollama-url", Input).value.strip() or GroveConfig.ollama_url,
+            ollama_url=url,
             ollama_model=model if isinstance(model, str) and model else GroveConfig.ollama_model,
         )
         self.app.apply_ai_config(config)
+        if config.ai_enabled and not is_local_url(url):
+            self.notify(
+                "This address is not local — diffs of your code will be sent "
+                "to it over the network",
+                severity="warning", title="AI",
+            )
 
     def _model_options(self) -> tuple[list[tuple[str, str]], str]:
         """Dropdown options: the models the last health check saw on the server,

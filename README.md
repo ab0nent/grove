@@ -141,7 +141,8 @@ above is unaffected.
 
 > [!WARNING]
 > Diffs are sent to the configured address. With the default local address they never leave
-> your machine; pointing it at a remote host means your diffs are sent there.
+> your machine; pointing it at a remote host means your diffs are sent there — Grove warns
+> when you apply a non-local address, and refuses anything that isn't an http(s) URL.
 
 ## Resolving conflicts
 

@@ -240,6 +240,15 @@ class ExplorerView(SubTabbedView, Horizontal):
         file just activates its existing subtab instead of opening twice.
         *location* (a 1-based line with a 0-based column span, from Find in
         Files) selects that occurrence once the editor is up."""
+        # every open route (tree, Open in Explorer, Find in Files, markdown
+        # preview links) funnels through here, so this is the one containment
+        # check: nothing under .git and nothing resolving outside the work
+        # tree (a symlink out of the repo) may reach an editor, whose
+        # auto-save would otherwise write it back
+        if not self._inside_work_tree(path.resolve()):
+            self.notify(f"{self._display(path)} is outside the repository work tree",
+                        severity="warning", title="Explorer")
+            return
         editor = self._editor_for(path)
         if editor is not None:
             self._activate(editor)
@@ -710,14 +719,23 @@ class ExplorerView(SubTabbedView, Horizontal):
     def _resolve(self, base: Path, name: str) -> Path | None:
         """Resolve a user-typed name against a directory, refusing anything
         that would escape the repository work tree."""
-        root = self.repo_path.resolve()
         path = (base / name).resolve()
-        inside = path.is_relative_to(root) and path != root
-        if not inside or ".git" in path.relative_to(root).parts:
+        if not self._inside_work_tree(path):
             self.notify(f"{name!r} is not a valid name inside the repository",
                         severity="warning", title="Explorer")
             return None
         return path
+
+    def _inside_work_tree(self, resolved: Path) -> bool:
+        """True when an already-resolved path sits inside the work tree and
+        not under .git. The .git comparison is casefolded: macOS filesystems
+        are case-insensitive but resolve() keeps the literal spelling, so
+        '.GIT/hooks' would otherwise slip past and write into the real .git."""
+        root = self.repo_path.resolve()
+        if not resolved.is_relative_to(root) or resolved == root:
+            return False
+        return all(part.casefold() != ".git"
+                   for part in resolved.relative_to(root).parts)
 
     def _retarget_editors(self, old: Path, new: Path) -> None:
         """Keep open editors pointing at files that were just renamed,

@@ -348,6 +348,45 @@ async def test_create_refuses_escaping_the_repo(repo):
         assert not (repo / ".git" / "hook.py").exists()
 
 
+async def test_create_refuses_git_case_insensitively(repo):
+    # macOS filesystems are case-insensitive: '.GIT/…' reaches the real .git
+    # unless the guard compares casefolded (it must also refuse a literal
+    # '.GIT' directory on a case-sensitive filesystem)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.create_file(repo, ".GIT/hooks/pre-commit")
+        view.create_file(repo, ".Git/config-extra")
+        await pilot.pause(0.1)
+        assert not (repo / ".git" / "hooks" / "pre-commit").exists()
+        assert not (repo / ".GIT" / "hooks" / "pre-commit").exists()
+        assert not (repo / ".git" / "config-extra").exists()
+        assert not (repo / ".Git" / "config-extra").exists()
+
+
+async def test_open_path_refuses_files_under_git(repo):
+    # a markdown link (or any other route into open_path) must not open a
+    # file under .git in an editor, whose auto-save would write it back
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / ".git" / "config")
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 0
+
+
+async def test_open_path_refuses_symlink_out_of_the_repo(repo):
+    outside = repo.parent / "outside-secret.txt"
+    outside.write_text("secret\n")
+    (repo / "link.txt").symlink_to(outside)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        view = await open_explorer(app, pilot)
+        view.open_path(repo / "link.txt")
+        await pilot.pause(0.2)
+        assert subtab_count(view) == 0  # saving would write outside the repo
+
+
 async def test_create_refuses_existing_file(repo):
     app = GroveApp(repo)
     async with app.run_test(size=(160, 48)) as pilot:
