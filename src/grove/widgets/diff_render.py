@@ -145,9 +145,21 @@ class HunkNavigation:
     ``DiffRenderer.hunk_offsets``) on every render, an empty list for
     binary/empty diffs, then call ``refresh_bindings()``: the keys gate on
     there being a hunk to jump to.
+
+    The *current* hunk (what ``n``/``p`` step from and what the Local Changes
+    panel marks) is tracked explicitly in ``_active_hunk`` rather than derived
+    purely from ``scroll_y``. Scroll alone can't address a trailing hunk whose
+    header the viewport can never bring to the top — when the end of the file
+    is already visible (or the whole diff fits on screen), the scroll clamps
+    and every trailing hunk's offset stays ``> scroll_y`` forever, so a
+    scroll-only "current hunk" would be stuck on the first hunk. Explicit
+    tracking keeps every hunk reachable; ``_resolve_current_hunk`` still
+    follows a manual scroll by falling back to the topmost on-screen hunk once
+    the active hunk is scrolled out of view.
     """
 
     _hunk_offsets: list[int] = []
+    _active_hunk: int = 0
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in ("next_hunk", "prev_hunk"):
@@ -155,22 +167,51 @@ class HunkNavigation:
         return True
 
     def action_next_hunk(self) -> None:
-        self._scroll_to_hunk(forward=True)
+        self._go_to_hunk(self._resolve_current_hunk() + 1)
 
     def action_prev_hunk(self) -> None:
-        self._scroll_to_hunk(forward=False)
+        self._go_to_hunk(self._resolve_current_hunk() - 1)
 
-    def _scroll_to_hunk(self, *, forward: bool) -> None:
+    def _go_to_hunk(self, index: int) -> None:
+        """Make hunk *index* (clamped) the active one and scroll to bring its
+        header into view. When the scroll clamps at the bottom the header
+        simply stays where it is, but the active hunk still advances — that is
+        what keeps trailing hunks reachable."""
+        offsets = self._hunk_offsets
+        if not offsets:
+            return
+        index = max(0, min(index, len(offsets) - 1))
+        self._active_hunk = index
+        self.query_one(RichLog).scroll_to(y=offsets[index], animate=False)
+        self._on_active_hunk_changed()
+
+    def _resolve_current_hunk(self) -> int:
+        """The hunk the user means right now. Prefer the explicitly navigated
+        ``_active_hunk`` while its header is on screen; if the user has scrolled
+        it out of view, fall back to the topmost hunk at or above the viewport
+        top (the classic scroll-derived notion). A trailing hunk pinned on
+        screen by a bottom-clamped scroll counts as visible, so it stays
+        reachable — the fix for marking only ever hitting the first hunk."""
+        offsets = self._hunk_offsets
+        if not offsets:
+            return 0
         log = self.query_one(RichLog)
         y = round(log.scroll_y)
-        if forward:
-            target = next((offset for offset in self._hunk_offsets if offset > y), None)
-        else:
-            target = next(
-                (offset for offset in reversed(self._hunk_offsets) if offset < y), None
-            )
-        if target is not None:
-            log.scroll_to(y=target, animate=False)
+        height = log.scrollable_content_region.height
+        active = self._active_hunk
+        if 0 <= active < len(offsets) and y <= offsets[active] < y + height:
+            return active
+        index = 0
+        for i, offset in enumerate(offsets):
+            if offset <= y:
+                index = i
+            else:
+                break
+        return index
+
+    def _on_active_hunk_changed(self) -> None:
+        """Hook fired after ``n``/``p`` move the active hunk. Hosts that show a
+        current-hunk indicator override it; the base is a no-op."""
 
 
 class DiffRenderer:
@@ -192,12 +233,16 @@ class DiffRenderer:
         theme_name: str = "",
         marked: set[int] | None = None,
         mark_style: str = "",
+        active: int | None = None,
     ) -> None:
         self.hunk_offsets: list[int] = []
         # hunk indices marked for a partial commit — rendered with a ● on the
         # hunk header, the Local Changes file-list convention
         self._marked = marked or set()
         self._mark_style = mark_style
+        # the current hunk (the n/p cursor) — its header bar is emphasised so
+        # the user can see what space will mark, even when the diff can't scroll
+        self._active = active
         self._blame = blame
         self._author_width = blame_author_width(blame)
         self.annotation_width = blame_annotation_width(self._author_width)
@@ -231,8 +276,12 @@ class DiffRenderer:
     def _hunk_header(self, index: int, header: str) -> Text:
         """The hunk-header bar, prefixed with a ● when the hunk is marked for a
         partial commit. The base style carries the header background so the ●
-        (in *mark_style*) sits on the same bar."""
-        text = Text(style=self._palette.hunk_style)
+        (in *mark_style*) sits on the same bar. The active (current) hunk's bar
+        is emphasised (bold + reverse) so it reads as the n/p cursor."""
+        base = self._palette.hunk_style
+        if index == self._active:
+            base = f"{base} bold reverse"
+        text = Text(style=base)
         if index in self._marked:
             text.append("● ", style=self._mark_style)
         else:

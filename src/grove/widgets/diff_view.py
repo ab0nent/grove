@@ -137,9 +137,10 @@ class DiffPanel(HunkNavigation, Vertical):
     def action_mark_hunk(self) -> None:
         if self.current_diff is None or self._change is None or not self._hunk_offsets:
             return
-        index = self._current_hunk_index()
-        if index is None:
-            return
+        # reconcile the hunk cursor with the scroll (respects a manual scroll),
+        # then act on it — it is what the highlight will show
+        index = self._resolve_current_hunk()
+        self._active_hunk = index
         if self.app.config.staging_mode:
             # staging mode: stage the current hunk (viewing the unstaged side)
             # or unstage it (the staged side) immediately — no deferred marks;
@@ -150,10 +151,7 @@ class DiffPanel(HunkNavigation, Vertical):
             self._marked.discard(index)
         else:
             self._marked.add(index)
-        log = self.query_one(RichLog)
-        y = round(log.scroll_y)  # _render_diff scrolls home; keep the reader in place
-        self._render_diff(self.current_diff)
-        log.scroll_to(y=y, animate=False)
+        self._rerender_keeping_scroll()
         # the file list owns the authoritative marks and decides ●/◐ inclusion
         self.post_message(
             self.HunkSelectionChanged(
@@ -161,19 +159,33 @@ class DiffPanel(HunkNavigation, Vertical):
             )
         )
 
-    def _current_hunk_index(self) -> int | None:
-        """The hunk whose region contains the top of the viewport — the same
-        'current hunk' notion the n/p navigation scrolls between."""
-        if not self._hunk_offsets:
-            return None
-        y = round(self.query_one(RichLog).scroll_y)
-        index = 0
-        for i, offset in enumerate(self._hunk_offsets):
-            if offset <= y:
-                index = i
-            else:
-                break
-        return index
+    def _on_active_hunk_changed(self) -> None:
+        # n/p moved the hunk cursor — re-render so the highlight follows it
+        # (and the "hunk i/n" title cue), keeping the reader's scroll position
+        self._rerender_keeping_scroll()
+
+    def _rerender_keeping_scroll(self) -> None:
+        """Re-render the current diff (to move the active-hunk highlight or a
+        mark) without losing the reader's place — ``_render_diff`` scrolls home,
+        so we capture and restore the scroll around it."""
+        if self.current_diff is None:
+            return
+        log = self.query_one(RichLog)
+        y = round(log.scroll_y)
+        self._render_diff(self.current_diff)
+        log.scroll_to(y=y, animate=False)
+        self._update_title()  # re-resolve the hunk cue against the restored scroll
+
+    def _update_title(self) -> None:
+        if self._change is None or self.current_diff is None:
+            self.border_title = "Diff"
+            return
+        added, removed = self.current_diff.stats
+        title = f"{self._change.path}  [+{added} −{removed}]"
+        total = len(self.current_diff.hunks)
+        if total > 1 and self._hunk_offsets:
+            title += f"  · hunk {self._resolve_current_hunk() + 1}/{total}"
+        self.border_title = title
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "mark_hunk":
@@ -206,6 +218,7 @@ class DiffPanel(HunkNavigation, Vertical):
         self._change = None
         self._marked = set()
         self._hunk_offsets = []
+        self._active_hunk = 0
         self.border_title = "Diff"
         log = self.query_one(RichLog)
         log.clear()
@@ -231,6 +244,7 @@ class DiffPanel(HunkNavigation, Vertical):
         self.current_diff = diff
         self._change = change
         self._blame = None
+        self._active_hunk = 0  # a fresh file starts at its first hunk
         # apply the pending commit intent now that the hunk count is known:
         # an explicit partial set wins, else a whole-file mark selects all hunks
         total = len(diff.hunks)
@@ -240,8 +254,6 @@ class DiffPanel(HunkNavigation, Vertical):
             self._marked = set(range(total))
         else:
             self._marked = set()
-        added, removed = diff.stats
-        self.border_title = f"{change.path}  [+{added} −{removed}]"
         if self.annotate:
             self._load_blame(change)
         else:
@@ -266,6 +278,7 @@ class DiffPanel(HunkNavigation, Vertical):
                 theme_name=self.app.theme,
                 marked=self._marked,
                 mark_style=theme.primary_style(self.app.current_theme),
+                active=self._active_hunk if len(diff.hunks) > 1 else None,
             )
             width = log.size.width - 2 if log.size.width > 10 else 120
             for line in renderer.render(diff, self.mode, width):
@@ -274,4 +287,5 @@ class DiffPanel(HunkNavigation, Vertical):
             self._hunk_offsets = renderer.hunk_offsets
             log.refresh()
         finally:
+            self._update_title()  # includes the "hunk i/n" cue once offsets are known
             self.screen.refresh_bindings()  # the n/p hunk keys gate on hunks existing

@@ -672,7 +672,15 @@ class BranchTreePanel(Vertical):
             return
         from grove.widgets.outgoing_screen import OutgoingScreen
 
-        self.app.push_screen(OutgoingScreen(self.git, branch, upstream), on_confirm)
+        def on_outgoing(result: str | None) -> None:
+            if result == "push":
+                self._push(branch)
+            elif result == "force":
+                # the preview's shift+f — the double confirmation still gates
+                # the actual force_push, exactly like the rejected-push path
+                self._offer_force_push(branch, rejected=False)
+
+        self.app.push_screen(OutgoingScreen(self.git, branch, upstream), on_outgoing)
 
     @work(group="branch-mutate")
     async def _push(self, branch: str, *, set_upstream: bool = False) -> None:
@@ -719,12 +727,15 @@ class BranchTreePanel(Vertical):
         return any(m in lowered for m in ("non-fast-forward", "fetch first", "[rejected]"))
 
     @work(group="branch-mutate")
-    async def _offer_force_push(self, branch: str) -> None:
-        """A plain push of *branch* was rejected as a non-fast-forward. Offer a
-        leased force-push behind two strongly-worded confirmations (the
-        force-delete-unmerged-branch pattern) — never a bare ``--force``. The
-        first confirmation names the overwrite; the second spells out that
-        commits on the upstream will be discarded for everyone."""
+    async def _offer_force_push(self, branch: str, *, rejected: bool = True) -> None:
+        """Offer a leased force-push of *branch* behind two strongly-worded
+        confirmations (the force-delete-unmerged-branch pattern) — never a bare
+        ``--force``. Reached two ways: a plain push rejected as a
+        non-fast-forward (``rejected=True``), or the Outgoing preview's Force
+        push key on a branch it showed as behind (``rejected=False`` — only the
+        first modal's opening line differs). The first confirmation names the
+        overwrite; the second spells out that commits on the upstream will be
+        discarded for everyone."""
         from grove.widgets.confirm_modal import ConfirmModal
 
         try:
@@ -749,9 +760,14 @@ class BranchTreePanel(Vertical):
                     on_second,
                 )
 
+        situation = (
+            f"Push of {branch} was rejected — the upstream has moved on."
+            if rejected
+            else f"{branch} is behind {upstream_label} — a plain push would be rejected."
+        )
         self.app.push_screen(
             ConfirmModal(
-                f"Push of {branch} was rejected — the upstream has moved on.\n\n"
+                f"{situation}\n\n"
                 f"Force push {branch}? This OVERWRITES the remote branch with your "
                 "local history (safely leased, never a bare --force).",
                 title="Force push",

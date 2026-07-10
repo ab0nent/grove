@@ -81,7 +81,9 @@ Tab `2`. A branch tree beside the commit graph, with commit details on the right
 Highlighting a ref previews its history; `enter` checks out a branch. Manage branches
 (create / rename / delete — locally or on the remote), **rebase**, **merge**, and sync the
 current branch with its upstream — **pull**, **push** (with a JetBrains-style outgoing
-preview), **force-push** (guarded), and **fetch–prune**. Edit history on the current branch:
+preview), **force-push** (guarded: offered in the outgoing preview via `shift+f` when the
+branch is behind, or after a rejected push — always leased and double-confirmed), and
+**fetch–prune**. Edit history on the current branch:
 **cherry-pick**, **revert**, **squash**, reword, redate, and **undo**. Compare any ref
 against HEAD (`d`) and open a file's history (`h`).
 

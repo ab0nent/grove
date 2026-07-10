@@ -2,10 +2,14 @@
 
 Modeled on ``CompareScreen`` — a JetBrains-style Outgoing view shown before a
 plain ``git push``. The screen *is* the confirmation: ``p`` (or the Push
-control) dismisses ``True`` and the caller runs the unchanged ``push``; escape
-cancels. The push semantics are untouched — this only previews what git will
-send, and warns (but never blocks) when the branch is behind, since git itself
-refuses the resulting non-fast-forward.
+control) dismisses ``"push"`` and the caller runs the unchanged ``push``;
+escape cancels (``None``). The push semantics are untouched — this only
+previews what git will send, and warns (but never blocks) when the branch is
+behind, since git itself refuses the resulting non-fast-forward. In exactly
+that behind case (and never in "push up to here" mode, which is fast-forward
+only) ``shift+f`` dismisses ``"force"``, asking the caller to start the leased
+force-push flow — the same strongly-worded double confirmation the rejected
+plain push offers; the force write itself stays ``force_push``, untouched.
 """
 
 from __future__ import annotations
@@ -26,15 +30,21 @@ from grove.widgets.files_table import FilesTable
 from grove.widgets.footer import GroveFooter
 
 
-class OutgoingScreen(ModalScreen[bool]):
-    """Dismisses ``True`` to push, ``False`` (escape) to cancel."""
+class OutgoingScreen(ModalScreen[str | None]):
+    """Dismisses ``"push"`` to push, ``"force"`` to start the force-push
+    confirmations, ``None`` (escape) to cancel."""
 
     BINDINGS = [
         Binding("p", "push", "Push",
                 tooltip="Push these commits to the upstream (a plain push — git "
                 "refuses a non-fast-forward)"),
-        Binding("escape", "dismiss(False)", "Cancel", tooltip="Close without pushing"),
-        Binding("q", "dismiss(False)", "Cancel", show=False),
+        # A shifted letter arrives as the uppercase character key (see the
+        # CLAUDE.md gotcha) — bind "F", display "shift+f".
+        Binding("F", "force_push", "Force push", key_display="shift+f",
+                tooltip="Force-push these commits, overwriting the upstream "
+                "(safely leased, never a bare --force — asks to confirm twice)"),
+        Binding("escape", "dismiss(None)", "Cancel", tooltip="Close without pushing"),
+        Binding("q", "dismiss(None)", "Cancel", show=False),
     ]
 
     DEFAULT_CSS = """
@@ -102,6 +112,7 @@ class OutgoingScreen(ModalScreen[bool]):
         self._shown_files: list[FileChange] = []
         self._current_commit: Commit | None = None
         self._loaded = False
+        self._behind = 0
 
     def compose(self) -> ComposeResult:
         with Vertical(id="outgoing-modal"):
@@ -133,7 +144,15 @@ class OutgoingScreen(ModalScreen[bool]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "push" and (not self._loaded or not self._commits):
             return None  # nothing outgoing yet: only cancel is offered
+        if action == "force_push" and not self._force_available():
+            return None
         return True
+
+    def _force_available(self) -> bool:
+        """Force push is offered only when a plain push would be refused: the
+        branch is behind its upstream. Never in "push up to here" mode — that
+        flow is fast-forward only (``push_up_to`` carries no force flags)."""
+        return bool(self._loaded and self._commits and self.up_to is None and self._behind)
 
     @work(exclusive=True)
     async def _load(self) -> None:
@@ -146,6 +165,7 @@ class OutgoingScreen(ModalScreen[bool]):
             return
         self._loaded = True
         behind = div[1] if div else 0
+        self._behind = behind
         commits = self.query_one("#outgoing-commits", DataTable)
         for commit in self._commits:
             commits.add_row(
@@ -162,17 +182,23 @@ class OutgoingScreen(ModalScreen[bool]):
         )
         if behind:
             summary += f" · ↓{behind} behind"
-        self.query_one("#outgoing-modal", Vertical).border_subtitle = (
-            f"{summary} · p to push · Esc to cancel"
-        )
+        hint = "p to push · Esc to cancel"
+        if self._force_available():
+            hint = "p to push · shift+f to force push · Esc to cancel"
+        self.query_one("#outgoing-modal", Vertical).border_subtitle = f"{summary} · {hint}"
         if behind:
+            advice = (
+                "Pull (or fetch) first, or force push (shift+f) to overwrite it."
+                if self._force_available()
+                else "Pull (or fetch) first."
+            )
             warning = self.query_one("#outgoing-warning", Static)
             warning.update(
                 Text(
                     f"⚠ {self.branch} is {behind} commit"
                     f"{'s' if behind != 1 else ''} behind {self.upstream} — "
                     "git will refuse this push as a non-fast-forward. "
-                    "Pull (or fetch) first.",
+                    f"{advice}",
                 )
             )
             warning.display = True
@@ -181,11 +207,17 @@ class OutgoingScreen(ModalScreen[bool]):
             self._show_commit_files(self._commits[0])
         else:
             self.query_one("#outgoing-files-header", Static).update("No files to push")
-        self.refresh_bindings()  # the p push key gates on there being commits
+        self.refresh_bindings()  # p gates on commits, shift+f on being behind
 
     def action_push(self) -> None:
         if self._loaded and self._commits:
-            self.dismiss(True)
+            self.dismiss("push")
+
+    def action_force_push(self) -> None:
+        # Dismissing "force" only *asks* for a force push — the caller still
+        # runs the strongly-worded double confirmation before force_push.
+        if self._force_available():
+            self.dismiss("force")
 
     # ----- files pane ------------------------------------------------------
 

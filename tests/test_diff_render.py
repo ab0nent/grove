@@ -113,6 +113,16 @@ def test_renderer_marks_selected_hunk_headers():
     assert lines[offsets[1]].plain.startswith("  ")  # second hunk unmarked
 
 
+def test_renderer_emphasises_the_active_hunk_header():
+    diff = parse_diff(PY_DIFF)
+    renderer = DiffRenderer("x.py", active=1)
+    lines = renderer.unified(diff)
+    offsets = renderer.hunk_offsets
+    # the active hunk's header bar is emphasised (bold + reverse); others aren't
+    assert "reverse" in str(lines[offsets[1]].style)
+    assert "reverse" not in str(lines[offsets[0]].style)
+
+
 def test_renderer_records_hunk_offsets():
     diff = parse_diff(PY_DIFF)
     renderer = DiffRenderer("x.py")

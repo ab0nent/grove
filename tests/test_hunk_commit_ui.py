@@ -143,3 +143,48 @@ async def test_mark_hunk_commits_only_that_hunk(tmp_path):
         assert panel._hunk_marks == {}
         # f.txt is still listed as modified (the remaining first hunk)
         assert [(c.status, c.path) for c in panel._changes] == [("M", "f.txt")]
+
+
+async def test_mark_trailing_hunk_when_whole_diff_fits(tmp_path):
+    # regression: the two-hunk diff fits entirely on screen, so the view can
+    # never scroll and every hunk header stays put. The old scroll-derived
+    # "current hunk" was stuck on hunk 0, so only the first hunk was ever
+    # markable; n must now advance the active hunk regardless of the clamp.
+    repo = _two_hunk_repo(tmp_path)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        panel = await _open_changes(app, pilot)
+        diff_panel = app.query_one(DiffPanel)
+        for _ in range(50):
+            if len(diff_panel._hunk_offsets) == 2:
+                break
+            await pilot.pause(0.05)
+        assert len(diff_panel._hunk_offsets) == 2
+        assert diff_panel._marked == {0, 1}  # tracked file marked whole by default
+
+        log = diff_panel.query_one(RichLog)
+        log.focus()
+        await pilot.pause(0.1)
+        assert log.max_scroll_y == 0  # the whole diff fits: the view cannot scroll
+
+        # step to the second hunk and toggle it — even though the scroll is pinned
+        await pilot.press("n")
+        await pilot.pause(0.1)
+        assert diff_panel._active_hunk == 1
+        assert log.scroll_offset.y == 0  # still pinned; only the active hunk moved
+        # the active hunk's header is highlighted so the cursor is visible
+        second_header = log.lines[diff_panel._hunk_offsets[1]]
+        assert any("reverse" in str(seg.style) for seg in second_header)
+        await pilot.press("space")
+        await pilot.pause(0.1)
+        # the *second* hunk toggled off (not the first, as the old bug did)
+        assert diff_panel._marked == {0}
+        assert panel._hunk_marks == {"f.txt": {0}}
+
+        # and stepping back to the first hunk toggles it too
+        await pilot.press("p")
+        await pilot.pause(0.1)
+        assert diff_panel._active_hunk == 0
+        await pilot.press("space")
+        await pilot.pause(0.1)
+        assert diff_panel._marked == set()  # both hunks now unmarked

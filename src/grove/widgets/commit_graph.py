@@ -705,8 +705,9 @@ class CommitGraphPanel(Vertical):
         branch = await self.git.current_branch()
         from grove.widgets.outgoing_screen import OutgoingScreen
 
-        def on_confirm(confirmed: bool | None) -> None:
-            if confirmed:
+        def on_confirm(result: str | None) -> None:
+            # only "push" — the preview never offers force in up-to mode
+            if result == "push":
                 self._mutate(
                     lambda: self.git.push_up_to(commit.sha),
                     f"Pushed {branch} up to {commit.short_sha}",

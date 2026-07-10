@@ -573,6 +573,81 @@ async def test_force_push_ui_cancel_at_first_modal(repo):
         assert rev(origin, "main") == remote_head  # remote untouched
 
 
+async def test_force_push_from_outgoing_preview(repo):
+    origin = make_origin(repo)
+    local_head = _diverged_from_origin(repo)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: app.screen._loaded)
+        # behind the upstream → the preview offers the force-push key
+        assert app.screen.check_action("force_push", ()) is True
+        await pilot.press("F")
+        # the same double confirmation as the rejected-push path, with the
+        # first modal explaining the behind state instead of a rejection
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "OVERWRITES" in app.screen.summary,
+        )
+        assert "behind" in app.screen.summary
+        await pilot.press("enter")
+        assert await _wait_for(
+            pilot,
+            lambda: isinstance(app.screen, ConfirmModal)
+            and "discarded for everyone" in app.screen.summary,
+        )
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: rev(origin, "main") == local_head)
+        await pilot.pause(0.3)  # let the post-push refresh_all settle
+
+
+async def test_outgoing_force_key_gated_off_when_not_behind(repo):
+    origin = make_origin(repo)
+    remote_head = rev(origin, "main")
+    commit_file(repo, "n.txt", "new\n", "new work")  # a plain fast-forward push
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await _focused_tree(app, pilot)
+        await pilot.press("p")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: app.screen._loaded)
+        assert app.screen.check_action("force_push", ()) is None
+        await pilot.press("F")  # gated off: the key must be inert
+        await pilot.pause(0.2)
+        assert isinstance(app.screen, OutgoingScreen)  # no confirmation appeared
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        assert rev(origin, "main") == remote_head  # nothing pushed
+
+
+async def test_push_up_to_preview_never_offers_force(repo):
+    make_origin(repo)
+    _diverged_from_origin(repo)
+    commit_file(repo, "p.txt", "p\n", "second local")  # two unpushed commits
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        panel = app.query_one(CommitGraphPanel)
+        table = panel.query_one(DataTable)
+        assert await _wait_for(pilot, lambda: table.row_count >= 2)
+        table.focus()
+        assert await _wait_for(pilot, lambda: panel._has_upstream)
+        table.move_cursor(row=0, animate=False)  # an unpushed commit
+        await pilot.press("P")
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, OutgoingScreen))
+        assert await _wait_for(pilot, lambda: app.screen._loaded)
+        # the branch is behind, but push-up-to is fast-forward only — no force
+        assert app.screen._behind > 0
+        assert app.screen.check_action("force_push", ()) is None
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+
+
 async def test_checkout_remote_branch_creates_local_tracking(repo):
     make_origin(repo)
     publish_remote_only_branch(repo)
