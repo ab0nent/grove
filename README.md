@@ -41,9 +41,22 @@ brew install uv                # macOS (Homebrew)
 # or: curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Then run Grove (uv installs the dependencies on first run):
+Then run Grove straight from GitHub, no clone needed (uv installs the dependencies, and
+Grove needs Python 3.12+):
 
 ```sh
+uvx --from git+https://github.com/ab0nent/grove grove [path-to-repo]   # defaults to the current directory
+```
+
+> [!WARNING]
+> Don't run `uvx grove` or `pip install grove`: Grove isn't published on PyPI, and the
+> `grove` package there is an unrelated project that happens to share the name.
+
+Or run it from a clone:
+
+```sh
+git clone https://github.com/ab0nent/grove.git
+cd grove
 uv run grove [path-to-repo]   # defaults to the current directory
 uv run grove --version        # print the version (--help lists the options)
 ```
