@@ -21,6 +21,8 @@
 A four-minute narrated tour of the tabs, a partial commit, a push, and resolving a merge
 conflict.
 
+https://github.com/user-attachments/assets/65d49cd1-e130-4bb0-ae29-9b77aad87737
+
 ## Overview
 
 Grove is a terminal UI that turns a Git repository into a JetBrains-style tool window:
