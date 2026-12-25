@@ -44,7 +44,6 @@ class ConflictBanner(Horizontal):
     ConflictBanner Button {
         min-width: 12;
         height: 1;
-        border: none;
         margin: 0 1 0 0;
     }
     """
@@ -57,13 +56,17 @@ class ConflictBanner(Horizontal):
 
     def compose(self) -> ComposeResult:
         yield Static("", id="conflict-banner-text")
-        continue_btn = Button("Continue", id="conflict-continue", variant="success")
+        # compact: the variants' top/bottom borders would otherwise fill the
+        # one-row banner and leave no row for the label
+        continue_btn = Button(
+            "Continue", id="conflict-continue", variant="success", compact=True
+        )
         continue_btn.tooltip = (
             "Conclude the pending operation with a commit (enabled only once "
             "every conflict is resolved; asks to confirm)"
         )
         yield continue_btn
-        abort_btn = Button("Abort", id="conflict-abort", variant="error")
+        abort_btn = Button("Abort", id="conflict-abort", variant="error", compact=True)
         abort_btn.tooltip = (
             "Abort the pending operation and restore the pre-operation state "
             "(asks to confirm)"

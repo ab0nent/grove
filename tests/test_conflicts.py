@@ -502,6 +502,24 @@ async def test_resolve_file_then_continue_completes_merge(repo):
     assert (repo / "a.txt").read_text() == "main version\n"  # our side kept
 
 
+async def test_banner_buttons_show_their_labels(repo):
+    """The one-row banner must draw the button text, not just their borders."""
+    make_merge_conflict(repo)
+    with pytest.raises(ConflictError):
+        await GitService(repo).merge_branch("conflict-topic", keep_conflicts=True)
+    app = GroveApp(repo)
+    async with app.run_test(size=(160, 48)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press("1")
+        banner = app.query_one(ConflictBanner)
+        assert await _wait_for(pilot, lambda: banner.display)
+        await pilot.pause(0.1)
+        for button_id, label in (("#conflict-continue", "Continue"), ("#conflict-abort", "Abort")):
+            button = banner.query_one(button_id, Button)
+            assert button.region.height == 1
+            assert label in button.render_line(0).text
+
+
 async def test_banner_abort_restores_state(repo):
     make_merge_conflict(repo)
     service = GitService(repo)
