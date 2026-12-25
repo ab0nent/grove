@@ -16,6 +16,11 @@
 > [!NOTE]
 > Grove is a personal side project. It drives the `git` CLI directly — no libgit2, no bindings.
 
+## Video walkthrough
+
+A four-minute narrated tour of the tabs, a partial commit, a push, and resolving a merge
+conflict.
+
 ## Overview
 
 Grove is a terminal UI that turns a Git repository into a JetBrains-style tool window:
